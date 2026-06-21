@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   // Buffer full response for DB persistence while streaming to client
   const responseChunks: string[] = []
 
-  const upstreamStream = streamAssistant(messages)
+  const upstreamStream = streamAssistant(messages, userId)
   const [streamForClient, streamForDb] = upstreamStream.tee()
 
   // Collect and persist assistant response after streaming completes
