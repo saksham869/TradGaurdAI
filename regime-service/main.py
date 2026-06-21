@@ -7,6 +7,7 @@ Symbol allowlist: ^NSEI, ^GSPC, ^IXIC, BTC-USD
 """
 
 import os
+from typing import Optional
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import JSONResponse
 from regime import fit_and_classify, RegimeResult
@@ -17,7 +18,7 @@ ALLOWED_SYMBOLS = {"^NSEI", "^GSPC", "^IXIC", "BTC-USD"}
 REGIME_API_KEY  = os.getenv("REGIME_API_KEY", "")
 
 
-def _auth(x_regime_key: str | None) -> None:
+def _auth(x_regime_key: Optional[str]) -> None:
     if REGIME_API_KEY and x_regime_key != REGIME_API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
 
@@ -30,7 +31,7 @@ def health():
 @app.get("/regime/{symbol}")
 def get_regime(
     symbol: str,
-    x_regime_key: str | None = Header(default=None),
+    x_regime_key: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     _auth(x_regime_key)
 
