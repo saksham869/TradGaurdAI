@@ -29,10 +29,21 @@ export async function GET() {
       return NextResponse.json({ success: true, data: null, generating: true })
     }
 
+    const isPro = user?.plan === 'PRO'
+    const d = existing.directive as Record<string, unknown>
+
+    // Gate personal fields at the data layer — FREE users get market-level only
+    const gatedDirective = isPro ? existing.directive : {
+      headline:   d.headline,
+      marketRead: d.marketRead,
+      todayEV:    d.todayEV,
+    }
+
     return NextResponse.json({
       success: true,
-      data:    existing,
+      data:    { ...existing, directive: gatedDirective },
       plan:    user?.plan ?? 'FREE',
+      gated:   !isPro,
     })
   } catch {
     return NextResponse.json({ success: false, error: 'Failed to fetch directive' }, { status: 500 })
