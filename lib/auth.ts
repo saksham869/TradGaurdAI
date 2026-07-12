@@ -1,9 +1,27 @@
 import { auth, currentUser } from '@clerk/nextjs/server'
 
-// Prototype mode: when CLERK_SECRET_KEY is absent AND ALLOW_PROTOTYPE_USER=true,
-// return a shared demo user. Works in any NODE_ENV — the flag is the gate.
+// ── Production boot assertion ────────────────────────────────────────────────
+// In production the app must never run without real auth. Throw loudly at
+// first import instead of silently degrading to open access. NEXT_PHASE guard
+// lets `next build` complete on machines that don't hold production secrets.
+if (
+  process.env.NODE_ENV === 'production' &&
+  process.env.NEXT_PHASE !== 'phase-production-build' &&
+  !process.env.CLERK_SECRET_KEY
+) {
+  throw new Error(
+    '[auth] FATAL: NODE_ENV=production but CLERK_SECRET_KEY is not set. ' +
+      'Refusing to start with auth disabled. Set CLERK_SECRET_KEY (and ' +
+      'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) in the production environment.'
+  )
+}
+
+// Prototype mode: shared demo user for local development ONLY.
+// Hard-coded NODE_ENV guard — in production this can never activate,
+// regardless of what ALLOW_PROTOTYPE_USER is set to.
 function isPrototypeModeAllowed(): boolean {
   return (
+    process.env.NODE_ENV === 'development' &&
     !process.env.CLERK_SECRET_KEY &&
     process.env.ALLOW_PROTOTYPE_USER === 'true'
   )

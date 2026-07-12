@@ -1,3 +1,16 @@
+// Boot assertion: a production server must never start with auth disabled.
+// (Build phase is exempt so CI/build machines don't need production secrets.)
+module.exports = (phase) => {
+  if (phase === 'phase-production-server' && !process.env.CLERK_SECRET_KEY) {
+    throw new Error(
+      '[boot] FATAL: production server started without CLERK_SECRET_KEY. ' +
+        'Refusing to start with auth disabled. Set CLERK_SECRET_KEY and ' +
+        'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in the environment.'
+    )
+  }
+  return nextConfig
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
@@ -39,5 +52,3 @@ const nextConfig = {
     ]
   },
 }
-
-module.exports = nextConfig

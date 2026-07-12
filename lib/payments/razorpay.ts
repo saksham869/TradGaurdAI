@@ -57,5 +57,9 @@ export function verifyWebhookSignature(
     .createHmac('sha256', secret)
     .update(rawBody)
     .digest('hex')
-  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
+  const expectedBuf = Buffer.from(expected)
+  const signatureBuf = Buffer.from(signature)
+  // timingSafeEqual throws on length mismatch — treat as invalid, not a 500
+  if (expectedBuf.length !== signatureBuf.length) return false
+  return crypto.timingSafeEqual(expectedBuf, signatureBuf)
 }
