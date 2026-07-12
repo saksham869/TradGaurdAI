@@ -57,6 +57,16 @@ function handleRequest(request: NextRequest, protectFn?: () => void): NextRespon
   const { pathname } = request.nextUrl
   const clientId     = getClientId(request)
 
+  // CVE-2025-29927 defense-in-depth: no legitimate external request ever
+  // carries x-middleware-subrequest. Patched Next (>=14.2.25) ignores it,
+  // but reject outright so a future regression can't reopen the bypass.
+  if (request.headers.get('x-middleware-subrequest')) {
+    return new NextResponse(
+      JSON.stringify({ success: false, error: 'Forbidden' }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+
   if (pathname.startsWith('/api/') && !checkRateLimit(clientId, pathname)) {
     return new NextResponse(
       JSON.stringify({ success: false, error: 'Too many requests. Please wait.' }),
