@@ -8,6 +8,7 @@ import { getUserId } from '@/lib/auth'
 import { checkContentSafety } from '@/lib/ai/azure-content-safety'
 import { assertWithinPlan, PlanLimitError } from '@/lib/gating'
 import { recomputeTraderModel } from '@/lib/services/traderModel.service'
+import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 
 export async function GET() {
   const userId = await getUserId()
@@ -27,6 +28,11 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+
+  // Handler-level burst limit (independent of middleware): POST triggers AI reflection
+  if (!(await checkUserRateLimit(userId, 'journal', 10, 60))) {
+    return rateLimitResponse()
+  }
 
   try {
     await assertWithinPlan(userId, 'journal:post')

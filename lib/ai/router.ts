@@ -8,6 +8,10 @@ import crypto from 'crypto'
 const AI_BUDGET_KEY = () => `ai:budget:${new Date().toISOString().slice(0, 10)}`
 const AI_BUDGET_TTL = 90_000 // 25h
 
+// Fail-safe fallback: if Redis errors, count in process memory so the spend
+// circuit breaker still trips instead of silently disabling itself.
+const localBudgetCount = new Map<string, number>()
+
 /**
  * Increment the global daily AI call counter.
  * Returns true when the budget is NOT exceeded (request can proceed).
@@ -15,13 +19,17 @@ const AI_BUDGET_TTL = 90_000 // 25h
  */
 export async function checkAndIncrAIBudget(): Promise<boolean> {
   const budget = parseInt(process.env.AI_DAILY_CALL_BUDGET ?? '5000', 10)
+  const key = AI_BUDGET_KEY()
   try {
-    const key   = AI_BUDGET_KEY()
     const count = await redis?.incr(key)
     if (count === 1) await redis?.expire(key, AI_BUDGET_TTL)
     return count == null || count <= budget
   } catch {
-    return true // Redis unavailable — allow through
+    // Redis unavailable — enforce with per-instance counter (never fail open)
+    if (localBudgetCount.size > 5) localBudgetCount.clear() // old days
+    const next = (localBudgetCount.get(key) ?? 0) + 1
+    localBudgetCount.set(key, next)
+    return next <= budget
   }
 }
 

@@ -5,11 +5,17 @@ import { NextRequest } from 'next/server'
 import { getUserId } from '@/lib/auth'
 import db from '@/lib/db'
 import { streamAssistant, type ChatMessage } from '@/lib/ai/stream'
+import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 
 export async function POST(req: NextRequest) {
   const userId = await getUserId()
   if (!userId) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
+  }
+
+  // Handler-level limit (independent of middleware): every message is an AI call
+  if (!(await checkUserRateLimit(userId, 'assistant', 20, 60))) {
+    return rateLimitResponse()
   }
 
   const { messages }: { messages: ChatMessage[] } = await req.json()

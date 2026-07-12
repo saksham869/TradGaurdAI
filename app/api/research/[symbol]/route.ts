@@ -5,10 +5,16 @@ import { NextRequest, NextResponse } from 'next/server'
 import { analyzeTickerParallel } from '@/lib/services/research.service'
 import { getUserId } from '@/lib/auth'
 import { assertWithinPlan, PlanLimitError } from '@/lib/gating'
+import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 
 export async function GET(request: NextRequest, { params }: { params: { symbol: string } }) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+
+  // Handler-level burst limit (independent of middleware): research is AI-heavy
+  if (!(await checkUserRateLimit(userId, 'research', 10, 60))) {
+    return rateLimitResponse()
+  }
 
   try {
     await assertWithinPlan(userId, 'research:run')
