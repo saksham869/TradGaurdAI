@@ -11,8 +11,32 @@ module.exports = (phase) => {
   return nextConfig
 }
 
+// Content-Security-Policy. Shipped REPORT-ONLY first: it logs violations to the
+// browser console without breaking the app. Watch for a week, then promote the
+// key to 'Content-Security-Policy' to enforce.
+// 'unsafe-inline'/'unsafe-eval' in script-src are required by Next's dev overlay
+// and inline bootstrap; tighten with a nonce when moving to enforcement.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://images.unsplash.com https://img.clerk.com https://*.clerk.com",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://*.pusher.com wss://*.pusher.com https://*.upstash.io",
+  "frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  'upgrade-insecure-requests',
+].join('; ')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Never ship source maps of server/client code to production browsers
+  productionBrowserSourceMaps: false,
+
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
@@ -39,6 +63,8 @@ const nextConfig = {
           { key: 'Strict-Transport-Security',   value: 'max-age=63072000; includeSubDomains; preload' },
           // DNS prefetch control
           { key: 'X-DNS-Prefetch-Control',      value: 'on' },
+          // CSP — report-only for now (see note above); frame-ancestors backs up X-Frame-Options
+          { key: 'Content-Security-Policy-Report-Only', value: CSP },
         ],
       },
       {

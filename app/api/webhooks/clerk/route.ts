@@ -6,8 +6,11 @@ import db from '@/lib/db'
 export async function POST(req: Request) {
   const WEBHOOK_SECRET = process.env.CLERK_WEBHOOK_SECRET
 
+  // Fail closed: without the signing secret we cannot verify anything, so we
+  // must reject rather than throw an unhandled 500 (or worse, process unsigned).
   if (!WEBHOOK_SECRET) {
-    throw new Error('Please add CLERK_WEBHOOK_SECRET from Clerk Dashboard to .env or .env.local')
+    console.error('[clerk webhook] CLERK_WEBHOOK_SECRET is not set — rejecting webhook')
+    return new Response('Webhook not configured', { status: 503 })
   }
 
   // Get the headers
