@@ -7,13 +7,14 @@ node_modules/
 out/
 build/
 
-# Environment files — NEVER commit these
+# Environment files — NEVER commit these (catch-all; examples excepted)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.production
+.env.*
+*.env
+!.env.local.example
+!.env.production.example
+!.env.*.example
+!.env.example
 
 # Vercel
 .vercel
