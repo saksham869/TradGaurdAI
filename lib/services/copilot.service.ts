@@ -188,7 +188,7 @@ export async function runCopilotAnalysis(sessionId: string, trade: Trade) {
 
   try {
     await pusherServer.trigger(
-      `copilot-${trade.id}`,
+      `private-copilot-${trade.id}`,
       'copilot-update',
       { tradeId: trade.id, session: sessionWithPerspectives }
     )

@@ -239,12 +239,14 @@ export default function CopilotPanel({ position, onPositionUpdate }: Props) {
 
   // ── Pusher subscription ─────────────────────────────────────────────────
   useEffect(() => {
-    const channel = pusherClient.subscribe(`copilot-${position.id}`)
+    // Private channel — Pusher calls /api/pusher/auth, which rejects the
+    // subscription unless the session user owns this position.
+    const channel = pusherClient.subscribe(`private-copilot-${position.id}`)
     channel.bind('copilot-update', (payload: { session: Session }) => {
       setSession(payload.session)
       setAnalyzing(false)
     })
-    return () => { pusherClient.unsubscribe(`copilot-${position.id}`) }
+    return () => { pusherClient.unsubscribe(`private-copilot-${position.id}`) }
   }, [position.id])
 
   // ── actions ──────────────────────────────────────────────────────────────

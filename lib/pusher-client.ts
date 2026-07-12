@@ -8,7 +8,12 @@ const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER ?? 'mt1'
 export const pusherEnabled = !!key
 
 export const pusherClient: PusherClient = key
-  ? new PusherClient(key, { cluster })
+  ? new PusherClient(key, {
+      cluster,
+      // Private channels are authorized server-side: /api/pusher/auth verifies
+      // the session user owns the trade before signing the subscription.
+      authEndpoint: '/api/pusher/auth',
+    })
   : ({
       subscribe:   () => ({ bind: () => {}, unbind: () => {} }),
       unsubscribe: () => {},
