@@ -2,7 +2,8 @@
 ### Everything to correct and secure before launching all features
 *Work top to bottom — tiers are ordered by blast radius.
 Evidence basis: Live-vs-Mock report (2026-06-22), DESIGN.md, hackathon doc, live-site fetch,
-and `package.json` on main (next 14.2.5 confirmed).*
+and `package.json` on main (next 14.2.5 confirmed).
+**Updated 2026-07-13** after the P0 security pass — see the P0 status line below.*
 
 **Definition of launch-ready:** every P0–P4 box checked. P5 improves the launch; it does not
 gate it. If a box cannot be checked, the feature it protects ships disabled — never half-secured.
@@ -11,55 +12,82 @@ gate it. If a box cannot be checked, the feature it protects ships disabled — 
 
 ## P0 — SECURITY (do today; the URL is already public)
 
-- [ ] **1. Patch CVE-2025-29927 (middleware auth bypass).** `next@14.2.5` is vulnerable —
-      a crafted `x-middleware-subrequest` header skips middleware entirely, and middleware is
-      where rate limiting + auth gating live. Upgrade to latest 14.2.x (≥14.2.25):
-      `pnpm add next@14.2` → build → deploy. *(Next 15 migration is a later, separate task —
-      don't couple it to a security patch.)*
-- [ ] **2. Turn real auth on.** Vercel → Project → Env: set `CLERK_SECRET_KEY`,
-      `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`; DELETE `ALLOW_PROTOTYPE_USER`. Redeploy.
-      Verify: `curl -s -o /dev/null -w "%{http_code}" https://<app>/api/positions` → `401`.
-- [ ] **3. Auth inside handlers, not only middleware.** Every route in `app/api/**/route.ts`
-      must call `getUserId()` and return 401 itself. Middleware is a convenience layer, not
-      the boundary (see item 1 for why). Spot-audit all 21 routes; add a failing test for one
-      unauthenticated write route to lock the pattern in CI.
-- [ ] **4. Lock cron routes.** Set `CRON_SECRET` in Vercel; confirm all 4 cron routes return
-      401 without the header (auth logic was already fixed from `!secret ||` to `secret &&` —
-      it only works if the secret exists in prod).
-- [ ] **5. Scan git history for secrets (public repo).**
-      `git log --all --oneline -- .env .env.local` and `npx trufflehog git file://.`
-      ANY historical hit → rotate ALL of: Neon connection string, Upstash URL/token, Pusher
-      app secret, Azure OpenAI / Search / Content Safety keys, GitHub Models token, Clerk
-      keys. Rotation is done in each provider console, then Vercel env, then redeploy.
-- [ ] **6. Production DB hygiene.** The app ran open-to-internet in prototype mode: treat
-      existing data as untrusted. Delete/export-then-delete all rows owned by
-      `user_v1_prototype`; scan JournalEntry / FeedEvent text for injected content; confirm
-      NOTHING renders user/AI text via `dangerouslySetInnerHTML` (if markdown is rendered,
-      sanitize with rehype-sanitize).
-- [ ] **7. Pusher channels → private.** `copilot-{positionId}` is enumerable; today any
-      client can subscribe to any trader's live position feed. Rename to
-      `private-copilot-{positionId}`, add `/api/pusher/auth` that verifies the session user
-      owns the position, switch client to authEndpoint. Verify with a second account.
-- [ ] **8. Webhook signature verification.** Clerk webhook: verify svix headers
-      (`svix-id`, `svix-timestamp`, `svix-signature`) before processing. (Razorpay webhook
-      signature check lands with P2 payments.)
-- [ ] **9. Spend protection.** Per-user daily AI budget already exists in Upstash — set the
-      cap explicitly + add a GLOBAL daily cap env (`AI_GLOBAL_DAILY_BUDGET`) that returns 429
-      "AI temporarily limited" when hit. Set provider-side spend limits: Anthropic console,
-      Azure budget alert. Vercel spend alert on. Neon compute autoscale ceiling set.
-- [ ] **10. Rate limiting correctness behind Vercel's proxy.** Key by `userId` after auth
-      (IP-keyed limits behind a proxy punish shared NATs and are spoofable via forwarded
-      headers). Unauthenticated routes: first hop of `x-forwarded-for` only.
-- [ ] **11. Demo/dev surfaces off in prod.** "Demo TILT" button, any seed/reset endpoints,
-      verbose error responses → behind `process.env.NODE_ENV !== 'production'` or a
-      `DEMO_MODE` flag that prod never sets. Confirm none visible on the live URL.
-- [ ] **12. Dependency + config audit.** `pnpm audit --prod` and fix criticals; bump Clerk /
-      Prisma / pusher-js to latest minors; `grep -R "NEXT_PUBLIC_" .env* src/` — confirm no
-      secret ever ships client-side; source maps off in prod build; check
-      https://securityheaders.com score, add a Content-Security-Policy (start `report-only`).
-- [ ] **13. Input validation.** Zod schemas on every write route (journal, positions,
-      watchlist, profile, billing at minimum): length caps on free-text (journal ≤ 5,000
-      chars), enum checks, number ranges. Reject > schema, never truncate silently.
+**Status after the 2026-07-13 security pass:** items 1, 3, 4, 5, 7, 8, 10, 12 are CLOSED IN CODE
+(commits `3fc9fc8` → `7aaf76f`). Items 2, 6, 9 need **founder action** — they are env/console
+work no code change can do. Item 13 (Zod) remains OPEN.
+
+- [x] **1. Patch CVE-2025-29927 (middleware auth bypass).** DONE — `next 14.2.5 → 14.2.35`
+      (fix landed in 14.2.25). Defense-in-depth added: middleware now 403s any request
+      carrying `x-middleware-subrequest`, so a regression can't reopen the bypass.
+      Verified at runtime: crafted header → `403`. CVE no longer appears in `pnpm audit`.
+- [ ] **2. Turn real auth on.** ⚠️ **FOUNDER ACTION — THE LAST OPEN DOOR.** Code is ready:
+      prototype user is now hard-gated to `NODE_ENV === 'development'` and can no longer be
+      switched on in production by any env var; a boot assertion makes the production server
+      REFUSE to start without `CLERK_SECRET_KEY`. Still required from you:
+      Vercel → Env: set `CLERK_SECRET_KEY` + `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
+      (+ `CLERK_WEBHOOK_SECRET`), delete `ALLOW_PROTOTYPE_USER`, redeploy.
+      Verify: `curl -o /dev/null -w "%{http_code}" https://<app>/api/positions` → `401`.
+- [x] **3. Auth inside handlers, not only middleware.** DONE — audited all 37 routes. Six
+      (`feed`, `market-brief`, `trending`, `economic-calendar`, `prices/[symbol]`) had no
+      handler-level check and now call `getUserId()` and return 401 themselves.
+      `/api/impact` stays public by design: aggregate counts for the landing page, no AI,
+      no user data, rate-limited. Verified: every protected route 401s with prototype off.
+- [x] **4. Lock cron routes.** DONE — the old `if (secret && …)` was FAIL-OPEN: with no
+      `CRON_SECRET` set, every cron route was world-callable. Replaced across all 6 routes
+      (not 4) with a shared fail-closed `requireCronAuth()`; middleware also no longer trusts
+      the client-spoofable `x-vercel-cron` header. Verified: 401 on no-auth / wrong secret /
+      spoofed header; 200 only with the real secret. **Founder: still set `CRON_SECRET` in
+      Vercel** — until you do, cron routes reject everything (fail-closed, so this is safe).
+- [x] **5. Scan git history for secrets.** DONE — all 50 commits, all branches. `.env` /
+      `.env.local` were **never committed**; no vendor keys (sk-ant-, sk_live_, rzp_, AKIA,
+      ghp_, whsec_, AIza…), no credentialed connection strings, no JWTs. **ONE REAL HIT:**
+      a live-looking `CRON_SECRET` was committed in `.env.production.example` (commit
+      `0c6a5ef`) — value `779a9dc6…cb2970`. It is compromised forever; the file now holds a
+      placeholder. **Never reuse that value.** `.gitignore` hardened to a catch-all
+      (`.env`, `.env.*`, `*.env`, examples excepted).
+- [ ] **6. Production DB hygiene.** ⚠️ **FOUNDER ACTION.** The app ran open-to-internet in
+      prototype mode, so existing rows are untrusted: export-then-delete everything owned by
+      `user_v1_prototype`, and skim JournalEntry / FeedEvent text for injected content.
+      *(Code half is done: confirmed NOTHING renders user or AI text via
+      `dangerouslySetInnerHTML` — there are zero occurrences in the codebase.)*
+- [x] **7. Pusher channels → private.** DONE — `copilot-{tradeId}` was a PUBLIC, enumerable
+      channel: any client could stream another trader's live position. Now
+      `private-copilot-{tradeId}` + new `/api/pusher/auth` that signs the subscription only
+      when the session user OWNS that trade; any other channel name is denied.
+      *(Note: `PUSHER_*` in `.env.local` are fake placeholders — Pusher is not actually live
+      yet, contrary to the old STATUS.md. This code is what makes it safe to switch on.)*
+- [x] **8. Webhook signature verification.** DONE/VERIFIED — Clerk verifies the svix
+      signature (`svix-id`/`svix-timestamp`/`svix-signature`) and now returns 503 instead of
+      an unhandled throw when `CLERK_WEBHOOK_SECRET` is absent (never processes unsigned).
+      Razorpay verifies its HMAC and no longer 500s on a length-mismatched signature.
+- [ ] **9. Spend protection.** ⚠️ **PARTIALLY DONE — provider caps are FOUNDER ACTION.**
+      Code: the global daily AI budget (`AI_DAILY_CALL_BUDGET`, default 5000) no longer fails
+      OPEN when Redis errors, and the no-Redis stub now COUNTS instead of always returning 1
+      (it had been silently disabling the circuit breaker AND every Redis-backed daily limit).
+      Founder: set provider-side spend limits (Anthropic console, Azure budget alert), a
+      Vercel spend alert, and a Neon autoscale ceiling. **Also: `UPSTASH_*` in `.env.local`
+      are fake placeholders — set real ones so limits are shared across instances.**
+- [x] **10. Rate limiting correctness.** DONE — added per-USER, handler-level limits on the
+      AI-spend endpoints (`/api/assistant/message` 20/min, `/api/journal` POST 10/min,
+      `/api/research/[symbol]` 10/min) so they hold even if middleware is bypassed. Backed by
+      Redis with an in-memory fallback, so a Redis outage cannot fail open. Verified: 429s at
+      the limit. Middleware keeps its IP-keyed limit as the outer layer.
+- [ ] **11. Demo/dev surfaces off in prod.** OPEN — still to audit ("Demo TILT" button, seed
+      endpoints). Lower risk now that every route enforces auth in-handler, but not verified.
+- [x] **12. Dependency + config audit.** DONE — **found and fixed a CRITICAL**:
+      `@clerk/nextjs` 5.2.4 had a middleware-based **route-protection bypass** (fixed in
+      5.7.6; upgraded). `pnpm audit --prod` is now 0 critical. No secret ships client-side
+      (only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `NEXT_PUBLIC_PUSHER_KEY|CLUSTER`, all
+      public by design); no route returns an env value, raw error, or stack trace; browser
+      source maps off. CSP added **report-only** + `frame-ancestors 'none'`; promote to
+      enforcing after a week of clean reports. Node pinned to 20.x/22.x.
+      **RESIDUAL:** 14 open `next` advisories (DoS / SSRF / cache-poisoning) whose fixes ship
+      **only in 15.x** — unreachable from the 14.2 line. The Next 15 migration is a separate
+      task; the Pages-Router middleware-bypass advisory does not apply (this is App Router).
+- [ ] **13. Input validation.** OPEN — Zod schemas on every write route (journal, positions,
+      watchlist, profile, billing): length caps on free-text (journal ≤ 5,000 chars), enum
+      checks, number ranges. Reject > schema, never truncate silently. *(Journal already caps
+      at 10,000 chars; the rest is unvalidated.)*
 
 ---
 
