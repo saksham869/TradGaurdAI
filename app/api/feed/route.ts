@@ -2,8 +2,13 @@ export const dynamic = 'force-dynamic'
 
 import { NextResponse } from 'next/server'
 import db from '@/lib/db'
+import { getUserId } from '@/lib/auth'
 
 export async function GET() {
+  // Handler-level auth: middleware is a convenience layer, not the boundary
+  const userId = await getUserId()
+  if (!userId) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+
   try {
     let events = await db.feedEvent.findMany({
       orderBy: { publishedAt: 'desc' },
