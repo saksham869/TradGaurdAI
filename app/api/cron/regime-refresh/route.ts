@@ -3,13 +3,12 @@ export const maxDuration = 60
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getRegime } from '@/lib/services/regime.service'
+import { requireCronAuth } from '@/lib/cron-auth'
 
 // Cron: "30 2 * * 1-5" — refresh regime for both home indices before market open
 export async function GET(request: NextRequest) {
-  const secret = request.headers.get('authorization')?.replace('Bearer ', '')
-  if (process.env.CRON_SECRET && secret !== process.env.CRON_SECRET) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
-  }
+  const denied = requireCronAuth(request)
+  if (denied) return denied
 
   const results: Record<string, string> = {}
   for (const symbol of ['^NSEI', '^GSPC']) {

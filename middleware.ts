@@ -78,16 +78,16 @@ function handleRequest(request: NextRequest, protectFn?: () => void): NextRespon
   }
 
   if (pathname.startsWith('/api/cron/')) {
-    const authHeader = request.headers.get('Authorization')
+    // Fail-closed: no CRON_SECRET means no access at all. Never trust
+    // x-vercel-cron — any client can send that header. Vercel Cron
+    // authenticates by sending Authorization: Bearer <CRON_SECRET>.
+    const authHeader = request.headers.get('authorization')
     const cronSecret = process.env.CRON_SECRET
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      const isVercelCron = request.headers.get('x-vercel-cron') === '1'
-      if (!isVercelCron) {
-        return new NextResponse(
-          JSON.stringify({ success: false, error: 'Unauthorized' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } }
-        )
-      }
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+      return new NextResponse(
+        JSON.stringify({ success: false, error: 'Unauthorized' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
     }
   }
 
