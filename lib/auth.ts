@@ -1,5 +1,23 @@
 import { auth, currentUser } from '@clerk/nextjs/server'
+import { headers } from 'next/headers'
 import db from './db'
+
+// Minimal, honest UA parse — browser + OS only, no version fingerprinting.
+function parseDevice(ua: string | null): string | null {
+  if (!ua) return null
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari'
+    : 'Unknown browser'
+  const os = /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X/.test(ua) ? 'macOS'
+    : /Android/.test(ua) ? 'Android'
+    : /iPhone|iPad/.test(ua) ? 'iOS'
+    : /Linux/.test(ua) ? 'Linux'
+    : 'Unknown OS'
+  return `${browser} · ${os}`
+}
 
 // ── Production boot assertion ────────────────────────────────────────────────
 // In production the app must never run without real auth. Throw loudly at
@@ -56,20 +74,40 @@ async function ensureUserSynced(userId: string): Promise<void> {
   try {
     const clerkUser = await currentUser()
     const email = clerkUser?.emailAddresses?.[0]?.emailAddress
+
+    let ip: string | null = null
+    let device: string | null = null
+    try {
+      const h = headers()
+      ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() ?? h.get('x-real-ip')
+      device = parseDevice(h.get('user-agent'))
+    } catch { /* headers() unavailable outside a request scope — skip */ }
+
     await db.user.upsert({
       where: { clerkId: userId },
       create: {
-        id:        userId,
-        clerkId:   userId,
-        email:     email ?? `${userId}@no-email.clerk`,
-        name:      clerkUser?.fullName ?? clerkUser?.firstName ?? null,
-        avatarUrl: clerkUser?.imageUrl ?? null,
-        plan:      'FREE',
-        onboarded: false,
+        id:              userId,
+        clerkId:         userId,
+        email:           email ?? `${userId}@no-email.clerk`,
+        name:            clerkUser?.fullName ?? clerkUser?.firstName ?? null,
+        avatarUrl:       clerkUser?.imageUrl ?? null,
+        plan:            'FREE',
+        onboarded:       false,
+        lastLoginAt:     new Date(),
+        lastLoginIp:     ip,
+        lastLoginDevice: device,
+        loginCount:      1,
       },
-      // Only sync email here — name/avatar are user-editable in Settings
-      // once the row exists, so a login shouldn't clobber a custom edit.
-      update: email ? { email } : {},
+      // Only sync email/session metadata here — name/avatar are user-editable
+      // in Settings once the row exists, so a login shouldn't clobber a
+      // custom edit made after signup.
+      update: {
+        ...(email ? { email } : {}),
+        lastLoginAt:     new Date(),
+        lastLoginIp:     ip ?? undefined,
+        lastLoginDevice: device ?? undefined,
+        loginCount:      { increment: 1 },
+      },
     })
   } catch (err) {
     recentlySynced.delete(userId) // allow retry on the next request

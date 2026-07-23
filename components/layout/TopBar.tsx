@@ -1,10 +1,11 @@
 "use client"
 
 import { useState, useEffect, useRef } from 'react'
-import { Bell, Clock, RefreshCw, Search, Settings, Bot, ChevronDown, Flame, CreditCard } from 'lucide-react'
+import { Bell, Clock, RefreshCw, Search, Bot, ChevronDown, Flame } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { searchPopularSymbols } from '@/lib/data/symbols'
 import { useProfile } from '@/lib/hooks/useProfile'
+import ProfileDropdown from './ProfileDropdown'
 
 interface TickerPrice {
   price:     number
@@ -30,7 +31,7 @@ function avatarColor(id: string): string {
   return AVATAR_PALETTE[Math.abs(h) % AVATAR_PALETTE.length]
 }
 
-function Avatar({ profile, size = 26 }: { profile: import('@/lib/hooks/useProfile').FullProfile | null; size?: number }) {
+export function Avatar({ profile, size = 26 }: { profile: import('@/lib/hooks/useProfile').FullProfile | null; size?: number }) {
   const initials = profile?.name
     ? profile.name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()
     : 'T'
@@ -139,7 +140,6 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
   const timeStr = time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
   const dateStr = time.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 
-  const isPro    = profile?.plan === 'PRO'
   const streak   = profile?.streakDays ?? 0
 
   return (
@@ -311,94 +311,7 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
           </button>
 
           {profileOpen && (
-            <div style={{
-              position: 'absolute', top: '100%', right: 0, zIndex: 300,
-              marginTop: '6px', borderRadius: '12px', overflow: 'hidden',
-              background: 'var(--bg-surface)', border: '1px solid var(--border-default)',
-              boxShadow: '0 12px 32px rgba(0,0,0,0.5)', minWidth: '240px',
-            }}>
-              {/* User info */}
-              <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-muted)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Avatar profile={profile} size={40} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: '700', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {profile?.name ?? 'Demo User'}
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {profile?.email ?? '—'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Plan badge + streak */}
-                <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{
-                    fontSize: '10px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px',
-                    background: isPro ? 'rgba(232,179,57,0.15)' : 'var(--bg-subtle)',
-                    color:      isPro ? 'var(--accent-amber, #e8b339)' : 'var(--text-muted)',
-                    border:     `1px solid ${isPro ? 'rgba(232,179,57,0.35)' : 'var(--border-muted)'}`,
-                    fontFamily: 'JetBrains Mono, monospace',
-                  }}>
-                    {isPro ? '✦ PRO' : 'FREE'}
-                  </span>
-                  {streak > 0 && (
-                    <span style={{
-                      display: 'flex', alignItems: 'center', gap: '3px',
-                      fontSize: '10px', fontWeight: '700', fontFamily: 'JetBrains Mono, monospace',
-                      color: 'var(--accent-amber, #e8b339)',
-                    }}>
-                      <Flame size={10} /> {streak}d streak
-                    </span>
-                  )}
-                  {profile?.calibrated && profile.winRate != null && (
-                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>
-                      W:{(profile.winRate * 100).toFixed(0)}%
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Actions */}
-              <button
-                onClick={() => { router.push('/settings'); setProfileOpen(false) }}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: '10px',
-                  padding: '10px 16px', background: 'transparent', border: 'none',
-                  color: 'var(--text-secondary)', fontSize: '13px', cursor: 'pointer',
-                  transition: 'all 0.15s', textAlign: 'left',
-                  borderBottom: '1px solid var(--border-muted)',
-                }}
-                onMouseOver={e => (e.currentTarget as HTMLButtonElement).style.background = 'var(--bg-subtle)'}
-                onMouseOut={e => (e.currentTarget as HTMLButtonElement).style.background = 'transparent'}
-              >
-                <Settings size={13} color="var(--text-muted)" />
-                Settings & Profile
-              </button>
-
-              {!isPro && (
-                <button
-                  onClick={() => { router.push('/settings?tab=billing'); setProfileOpen(false) }}
-                  style={{
-                    width: '100%', display: 'flex', alignItems: 'center', gap: '10px',
-                    padding: '10px 16px', background: 'transparent', border: 'none',
-                    color: 'var(--accent-blue)', fontSize: '13px', cursor: 'pointer',
-                    transition: 'all 0.15s', textAlign: 'left', fontWeight: '600',
-                  }}
-                  onMouseOver={e => (e.currentTarget as HTMLButtonElement).style.background = 'rgba(59,130,246,0.05)'}
-                  onMouseOut={e => (e.currentTarget as HTMLButtonElement).style.background = 'transparent'}
-                >
-                  <CreditCard size={13} />
-                  Upgrade to PRO
-                </button>
-              )}
-
-              <div style={{ padding: '8px 16px' }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center' }}>
-                  TradeGuard AI · {process.env.NODE_ENV === 'development' ? 'Dev Mode' : 'v1.0'}
-                </div>
-              </div>
-            </div>
+            <ProfileDropdown profile={profile} onClose={() => setProfileOpen(false)} />
           )}
         </div>
       </div>

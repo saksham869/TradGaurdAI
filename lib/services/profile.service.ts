@@ -16,6 +16,9 @@ export interface FullProfile {
   accountAgeDays:    number
   razorpaySubId:     string | null
   planUpdatedAt:     Date | null
+  lastLoginAt:       Date | null
+  lastLoginDevice:   string | null
+  loginCount:        number
   // PsychProfile
   streakDays:        number
   longestStreak:     number
@@ -45,6 +48,7 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
         bio: true, avatarUrl: true, tradingExperience: true,
         preferredMarkets: true, timezone: true, currency: true,
         createdAt: true, razorpaySubId: true, planUpdatedAt: true,
+        lastLoginAt: true, lastLoginDevice: true, loginCount: true,
       },
     }),
     db.psychProfile.findUnique({ where: { userId } }),
@@ -83,6 +87,9 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
     accountAgeDays,
     razorpaySubId:     user.razorpaySubId,
     planUpdatedAt:     user.planUpdatedAt,
+    lastLoginAt:       user.lastLoginAt,
+    lastLoginDevice:   user.lastLoginDevice,
+    loginCount:        user.loginCount,
     streakDays:        psychProfile?.streakDays    ?? 0,
     longestStreak:     psychProfile?.longestStreak ?? 0,
     totalJournalEntries: psychProfile?.totalEntries ?? 0,

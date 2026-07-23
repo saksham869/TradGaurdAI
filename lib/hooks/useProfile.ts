@@ -9,6 +9,7 @@ export interface FullProfile {
   preferredMarkets: string[]; timezone: string; currency: string
   createdAt: string; accountAgeDays: number
   razorpaySubId: string | null; planUpdatedAt: string | null
+  lastLoginAt: string | null; lastLoginDevice: string | null; loginCount: number
   streakDays: number; longestStreak: number; totalJournalEntries: number
   dominantTag: string | null
   calibrated: boolean; winRate: number | null; expectancyR: number | null
