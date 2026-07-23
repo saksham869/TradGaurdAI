@@ -146,6 +146,17 @@ export default function AskTradeGuard({ open, onClose }: AskTradeGuardProps) {
         throw new Error(res.status === 401 ? 'Not signed in' : 'Request failed')
       }
 
+      // Route falls back to a single JSON response when the model call is
+      // too slow to start streaming — render it directly instead of reading
+      // the body as a stream.
+      if (res.headers.get('Content-Type')?.includes('application/json')) {
+        const { content } = await res.json()
+        setMessages(prev =>
+          prev.map(m => (m.id === assistantId ? { ...m, content: content ?? '' } : m))
+        )
+        return
+      }
+
       const reader  = res.body.getReader()
       const decoder = new TextDecoder()
 

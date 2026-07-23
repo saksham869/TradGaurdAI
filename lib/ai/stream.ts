@@ -3,7 +3,11 @@
 // Fallback: Azure OpenAI / GitHub Models text-only (no tool access).
 
 import { callAzureOpenAI } from './azure-openai'
-import { streamAssistantAgentic, ASSISTANT_SYSTEM } from '../services/assistant.service'
+import {
+  streamAssistantAgentic,
+  getAssistantResponseAgentic,
+  ASSISTANT_SYSTEM,
+} from '../services/assistant.service'
 
 export type { ChatMessage } from '../services/assistant.service'
 import type { ChatMessage } from '../services/assistant.service'
@@ -29,11 +33,7 @@ export function streamAssistant(
   return new ReadableStream({
     async start(controller) {
       try {
-        const conversationText = messages
-          .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
-          .join('\n\n')
-        const fullPrompt = `${AZURE_FALLBACK_SYSTEM}\n\n---\n\n${conversationText}\n\nAssistant:`
-        const text = await callAzureOpenAI(fullPrompt, { maxTokens: 1024 })
+        const text = await callTextProviderFallback(messages)
         controller.enqueue(encoder.encode(text))
         controller.close()
       } catch (err) {
@@ -41,4 +41,25 @@ export function streamAssistant(
       }
     },
   })
+}
+
+function callTextProviderFallback(messages: ChatMessage[]): Promise<string> {
+  const conversationText = messages
+    .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+    .join('\n\n')
+  const fullPrompt = `${AZURE_FALLBACK_SYSTEM}\n\n---\n\n${conversationText}\n\nAssistant:`
+  return callAzureOpenAI(fullPrompt, { maxTokens: 1024 })
+}
+
+// Non-streaming counterpart to streamAssistant — resolves to the full text
+// in one shot. Used by the route as a fallback when the stream hasn't
+// started within its start-timeout.
+export function getAssistantResponse(
+  messages: ChatMessage[],
+  userId?: string
+): Promise<string> {
+  if (process.env.ANTHROPIC_API_KEY && userId) {
+    return getAssistantResponseAgentic(messages, userId)
+  }
+  return callTextProviderFallback(messages)
 }

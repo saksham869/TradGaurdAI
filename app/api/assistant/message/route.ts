@@ -4,8 +4,15 @@ export const maxDuration = 60
 import { NextRequest } from 'next/server'
 import { getUserId } from '@/lib/auth'
 import db from '@/lib/db'
-import { streamAssistant, type ChatMessage } from '@/lib/ai/stream'
+import { streamAssistant, getAssistantResponse, type ChatMessage } from '@/lib/ai/stream'
 import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
+
+// If the model call itself hangs (slow upstream, plan-level function-duration
+// caps below what the agentic tool loop needs), don't let the client sit on
+// a stream that never emits a byte — fall back to a single blocking call.
+const STREAM_START_TIMEOUT_MS = 8000
+
+console.log(`[assistant] ANTHROPIC key present: ${!!process.env.ANTHROPIC_API_KEY}`)
 
 export async function POST(req: NextRequest) {
   const userId = await getUserId()
@@ -32,34 +39,71 @@ export async function POST(req: NextRequest) {
     }).catch(() => {})
   }
 
-  // Buffer full response for DB persistence while streaming to client
-  const responseChunks: string[] = []
-
   const upstreamStream = streamAssistant(messages, userId)
-  const [streamForClient, streamForDb] = upstreamStream.tee()
+  const reader = upstreamStream.getReader()
 
-  // Collect and persist assistant response after streaming completes
-  ;(async () => {
+  let firstChunk: ReadableStreamReadResult<Uint8Array> | 'timeout'
+  try {
+    firstChunk = await Promise.race([
+      reader.read(),
+      new Promise<'timeout'>(resolve => {
+        setTimeout(() => resolve('timeout'), STREAM_START_TIMEOUT_MS)
+      }),
+    ])
+  } catch (err) {
+    console.error('[assistant] stream failed before first chunk:', err)
+    return new Response(JSON.stringify({ error: 'Assistant request failed' }), { status: 502 })
+  }
+
+  if (firstChunk === 'timeout') {
+    reader.cancel().catch(() => {})
     try {
-      const reader = streamForDb.getReader()
-      const decoder = new TextDecoder()
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        responseChunks.push(decoder.decode(value, { stream: true }))
+      const text = await getAssistantResponse(messages, userId)
+      if (text) {
+        db.assistantMessage.create({
+          data: { userId, role: 'assistant', content: text },
+        }).catch(() => {})
       }
-      const fullText = responseChunks.join('')
-      if (fullText) {
-        await db.assistantMessage.create({
-          data: { userId, role: 'assistant', content: fullText },
-        })
-      }
-    } catch {
-      // non-blocking — DB write failure must not affect the stream
+      return new Response(JSON.stringify({ content: text }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    } catch (err) {
+      console.error('[assistant] fallback call failed:', err)
+      return new Response(JSON.stringify({ error: 'Assistant request failed' }), { status: 502 })
     }
-  })()
+  }
 
-  return new Response(streamForClient, {
+  // Stream started in time — relay it to the client, prefixed with the
+  // already-consumed first chunk, and buffer it for DB persistence.
+  const responseChunks: string[] = []
+  const decoder = new TextDecoder()
+
+  const clientStream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        let result = firstChunk as ReadableStreamReadResult<Uint8Array>
+        while (!result.done) {
+          if (result.value) {
+            controller.enqueue(result.value)
+            responseChunks.push(decoder.decode(result.value, { stream: true }))
+          }
+          result = await reader.read()
+        }
+        controller.close()
+        const fullText = responseChunks.join('')
+        if (fullText) {
+          db.assistantMessage.create({
+            data: { userId, role: 'assistant', content: fullText },
+          }).catch(() => {})
+        }
+      } catch (err) {
+        console.error('[assistant] stream failed mid-response:', err)
+        controller.error(err)
+      }
+    },
+  })
+
+  return new Response(clientStream, {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'no-cache',

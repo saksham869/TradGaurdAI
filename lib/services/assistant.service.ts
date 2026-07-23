@@ -11,6 +11,7 @@ import { analyzeTickerParallel } from './research.service'
 import { getYahooQuote } from '../data/yahoo'
 import { generateDirective } from './mindEngine.service'
 import { assertWithinPlan, PlanLimitError } from '../gating'
+import { getFullProfile } from './profile.service'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -95,6 +96,12 @@ const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_watchlist',
     description: "Get the user's watchlist with live prices.",
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_user_profile',
+    description:
+      "Get the user's full profile: name, plan, streak, trading stats, account age, preferred markets, trading experience level, and calibration progress. Call this when the user asks about themselves, their account, their streak, their progress, or you need context about who they are.",
     input_schema: { type: 'object', properties: {} },
   },
 ]
@@ -303,12 +310,11 @@ async function executeToolCall(
     case 'get_feed_highlights': {
       const limit = Math.min((args.limit as number) || 5, 10)
       const impactFilter = (args.impactFilter as string)?.toUpperCase() || 'ALL'
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const where: any =
+      const where =
         impactFilter === 'CRITICAL'
-          ? { impactLevel: 'CRITICAL' }
+          ? { impactLevel: 'CRITICAL' as const }
           : impactFilter === 'HIGH'
-          ? { impactLevel: { in: ['HIGH', 'CRITICAL'] } }
+          ? { impactLevel: { in: ['HIGH', 'CRITICAL'] as ('HIGH' | 'CRITICAL')[] } }
           : {}
       const events = await db.feedEvent.findMany({
         where,
@@ -405,6 +411,30 @@ async function executeToolCall(
       return { watchlist: withPrices, count: items.length }
     }
 
+    case 'get_user_profile': {
+      const p = await getFullProfile(userId)
+      if (!p) return { error: 'Profile not found' }
+      return {
+        name:              p.name,
+        plan:              p.plan,
+        tradingExperience: p.tradingExperience,
+        preferredMarkets:  p.preferredMarkets,
+        accountAgeDays:    p.accountAgeDays,
+        streakDays:        p.streakDays,
+        longestStreak:     p.longestStreak,
+        totalJournalEntries: p.totalJournalEntries,
+        calibrated:        p.calibrated,
+        winRate:           p.winRate,
+        expectancyR:       p.expectancyR,
+        totalClosedTrades: p.totalClosedTrades,
+        tradesNeeded:      p.tradesNeeded,
+        journalsNeeded:    p.journalsNeeded,
+        totalTrades:       p.totalTrades,
+        openTrades:        p.openTrades,
+        watchlistCount:    p.watchlistCount,
+      }
+    }
+
     default:
       return { error: `Unknown tool: ${name}` }
   }
@@ -413,6 +443,81 @@ async function executeToolCall(
 // ─── Agentic streaming loop ──────────────────────────────────────────────────
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || '' })
+
+// Runs the same tool-calling loop as streamAssistantAgentic but resolves to
+// the full text instead of streaming — used as a fallback when the stream
+// hasn't produced its first chunk within the route's start-timeout, since a
+// client that already gave up on the stream needs a single JSON response.
+export async function getAssistantResponseAgentic(
+  messages: ChatMessage[],
+  userId: string
+): Promise<string> {
+  let claudeMsgs: Anthropic.MessageParam[] = messages.map(m => ({
+    role: m.role,
+    content: m.content,
+  }))
+
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-6',
+      system: ASSISTANT_SYSTEM,
+      max_tokens: 1024,
+      messages: claudeMsgs,
+      tools: ASSISTANT_TOOLS,
+    })
+
+    const toolUseBlocks = response.content.filter(
+      (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use'
+    )
+
+    if (toolUseBlocks.length === 0 || response.stop_reason === 'end_turn') {
+      return response.content
+        .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+        .map(b => b.text)
+        .join('')
+    }
+
+    const toolResults = await Promise.all(
+      toolUseBlocks.map(async block => {
+        let result: unknown
+        try {
+          result = await executeToolCall(
+            block.name,
+            (block.input as Record<string, unknown>) ?? {},
+            userId
+          )
+        } catch (err) {
+          result = {
+            error: err instanceof Error ? err.message : 'Tool execution failed',
+          }
+        }
+        return {
+          type: 'tool_result' as const,
+          tool_use_id: block.id,
+          content: JSON.stringify(result),
+        }
+      })
+    )
+
+    claudeMsgs = [
+      ...claudeMsgs,
+      { role: 'assistant' as const, content: response.content as any },
+      { role: 'user' as const, content: toolResults },
+    ]
+  }
+
+  // Exhausted tool rounds — force a final text answer without tools
+  const finalResponse = await anthropic.messages.create({
+    model: 'claude-sonnet-4-6',
+    system: ASSISTANT_SYSTEM,
+    max_tokens: 1024,
+    messages: claudeMsgs,
+  })
+  return finalResponse.content
+    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+    .map(b => b.text)
+    .join('')
+}
 
 export function streamAssistantAgentic(
   messages: ChatMessage[],
