@@ -91,6 +91,49 @@ model User {
   tradingExperience String?
   preferredMarkets  Json            @default("[]")
   publicProfile     Boolean         @default(false)
+
+  // Trading identity (Tab 2)
+  phone             String?
+  location          String?
+  website           String?
+  tradingStyle      String?
+  riskTolerance     String?
+  investmentGoals   String?
+  annualIncomeRange String?
+  tradingCapital    String?
+  tradingHours      Json            @default("[]")
+  cooloffEnabled    Boolean         @default(false)
+  cooloffLossR      Float?
+  showWinRate       Boolean         @default(true)
+  showStreak        Boolean         @default(true)
+
+  // Security & sessions (Tab 3)
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  lastLoginDevice   String?
+  lastLoginLocation String?
+  loginCount        Int             @default(0)
+  activeSessions    Json            @default("[]")
+
+  // Notifications (Tab 4)
+  notifyHighImpact    Boolean       @default(true)
+  notifyHypeAlerts    Boolean       @default(true)
+  notifyJournalRemind Boolean       @default(true)
+  notifyTiltWarning   Boolean       @default(true)
+  notifyMorningBrief  Boolean       @default(true)
+  notifyWeeklyReport  Boolean       @default(false)
+
+  // Preferences (Tab 5)
+  theme               String        @default("dark")
+  defaultMarket       String        @default("NSE")
+  defaultPositionSize String?
+  defaultStopType     String?
+  autoLogJournal      Boolean       @default(true)
+
+  // Data & privacy (Tab 8)
+  lastExportedAt      DateTime?
+  deletedAt           DateTime?
+
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   watchlist         WatchlistItem[]
@@ -98,7 +141,23 @@ model User {
   psychProfile      PsychProfile?
   trades            Trade[]
   assistantMessages AssistantMessage[]
+  activityLogs      ActivityLog[]
   @@index([clerkId])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action     String   // SIGN_IN|SIGN_OUT|PROFILE_UPDATE|AVATAR_CHANGE|PLAN_CHANGE|
+                      // DATA_EXPORT|SESSION_REVOKE|NOTIFICATION_CHANGE|DELETE_REQUEST
+  metadata   Json     @default("{}")
+  ipAddress  String?
+  deviceInfo String?
+  location   String?
+  createdAt  DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([userId, action])
 }
 
 model WatchlistItem {
