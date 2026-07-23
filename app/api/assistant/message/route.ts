@@ -4,7 +4,12 @@ export const maxDuration = 60
 import { NextRequest } from 'next/server'
 import { getUserId } from '@/lib/auth'
 import db from '@/lib/db'
-import { streamAssistant, getAssistantResponse, type ChatMessage } from '@/lib/ai/stream'
+import {
+  streamAssistant,
+  getAssistantResponse,
+  getFallbackProviderResponse,
+  type ChatMessage,
+} from '@/lib/ai/stream'
 import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 
 // If the model call itself hangs (slow upstream, plan-level function-duration
@@ -51,8 +56,21 @@ export async function POST(req: NextRequest) {
       }),
     ])
   } catch (err) {
-    console.error('[assistant] stream failed before first chunk:', err)
-    return new Response(JSON.stringify({ error: 'Assistant request failed' }), { status: 502 })
+    console.error('[assistant] stream failed before first chunk, trying fallback provider:', err)
+    try {
+      const text = await getFallbackProviderResponse(messages)
+      if (text) {
+        db.assistantMessage.create({
+          data: { userId, role: 'assistant', content: text },
+        }).catch(() => {})
+      }
+      return new Response(JSON.stringify({ content: text }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    } catch (fallbackErr) {
+      console.error('[assistant] fallback provider also failed:', fallbackErr)
+      return new Response(JSON.stringify({ error: 'Assistant request failed' }), { status: 502 })
+    }
   }
 
   if (firstChunk === 'timeout') {

@@ -33,7 +33,7 @@ export function streamAssistant(
   return new ReadableStream({
     async start(controller) {
       try {
-        const text = await callTextProviderFallback(messages)
+        const text = await getFallbackProviderResponse(messages)
         controller.enqueue(encoder.encode(text))
         controller.close()
       } catch (err) {
@@ -43,7 +43,10 @@ export function streamAssistant(
   })
 }
 
-function callTextProviderFallback(messages: ChatMessage[]): Promise<string> {
+// Exported so the route can drop straight to the secondary provider when
+// the primary Claude call fails outright (bad key, billing, outage) rather
+// than just when ANTHROPIC_API_KEY is unset.
+export function getFallbackProviderResponse(messages: ChatMessage[]): Promise<string> {
   const conversationText = messages
     .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
     .join('\n\n')
@@ -53,13 +56,19 @@ function callTextProviderFallback(messages: ChatMessage[]): Promise<string> {
 
 // Non-streaming counterpart to streamAssistant — resolves to the full text
 // in one shot. Used by the route as a fallback when the stream hasn't
-// started within its start-timeout.
-export function getAssistantResponse(
+// started within its start-timeout. Falls back to the secondary provider
+// if the Claude call itself fails, not just when the key is unset.
+export async function getAssistantResponse(
   messages: ChatMessage[],
   userId?: string
 ): Promise<string> {
   if (process.env.ANTHROPIC_API_KEY && userId) {
-    return getAssistantResponseAgentic(messages, userId)
+    try {
+      return await getAssistantResponseAgentic(messages, userId)
+    } catch (err) {
+      console.error('[assistant] Claude call failed, falling back to secondary provider:', err)
+      return getFallbackProviderResponse(messages)
+    }
   }
-  return callTextProviderFallback(messages)
+  return getFallbackProviderResponse(messages)
 }
