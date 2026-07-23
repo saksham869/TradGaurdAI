@@ -55,29 +55,10 @@ export async function GET(request: NextRequest, { params }: { params: { symbol: 
           priceAtAnalysis: 0
         }
       }
-      // Other errors — use generic fallback
-      return {
-        newsImpact: {
-          headline: `${symbol} consolidating tightly inside key Fibonacci retracement zone.`,
-          newsImpact: 'Macro drivers are neutral this week. Multiples pricing hinges on underlying volume metrics.',
-          sentimentScore: 60,
-          sentimentLabel: 'NEUTRAL'
-        },
-        technicalRead: {
-          trend: 'UPTREND',
-          technicalSummary: 'Closing prices preserve the 20-day moving average threshold. RSI reads 57 (Neutral).'
-        },
-        retailTrapAnalysis: {
-          trapActive: true,
-          retailMistake: 'Buying with high leverage exactly at psychological resistance levels.',
-          institutionalView: 'Standard liquidity sweep expected before trending direction builds.'
-        },
-        synthesis: {
-          recommendation: 'PROCEED_WITH_CAUTION',
-          recommendationReason: 'Solid trend but over-extended. Await minor triggers.',
-        },
-        priceAtAnalysis: 245.30
-      }
+      // Any other failure (bad ticker, live price source down, etc.) — rethrow
+      // rather than fabricate an analysis. A fake price/technical read is
+      // worse than an honest error: the trader would act on invented numbers.
+      throw err
     })
 
     const extra: Record<string, unknown> = degraded
@@ -86,6 +67,9 @@ export async function GET(request: NextRequest, { params }: { params: { symbol: 
 
     return NextResponse.json({ success: true, data: result, ...extra })
   } catch (error) {
-    return NextResponse.json({ success: false, error: 'Failed to analyze ticker' }, { status: 500 })
+    const message = error instanceof Error && error.message.startsWith('PRICE_UNAVAILABLE')
+      ? `Could not get a live price for ${params.symbol.toUpperCase()}. Check the ticker symbol and try again.`
+      : 'Failed to analyze ticker'
+    return NextResponse.json({ success: false, error: message }, { status: 502 })
   }
 }

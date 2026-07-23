@@ -7,6 +7,41 @@ import AITransparencyBadge from '@/components/ui/AITransparencyBadge'
 import MarketStatusBadge from '@/components/shared/MarketStatusBadge'
 import ShareButton from '@/components/shared/ShareButton'
 
+const LOCALE_BY_CURRENCY: Record<string, string> = {
+  INR: 'en-IN', USD: 'en-US', EUR: 'de-DE', GBP: 'en-GB', JPY: 'ja-JP',
+}
+
+function formatPrice(value: number, currency: string): string {
+  const locale = LOCALE_BY_CURRENCY[currency] ?? 'en-US'
+  return value.toLocaleString(locale, { maximumFractionDigits: currency === 'JPY' ? 0 : 2 })
+}
+
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime()
+  if (Number.isNaN(then)) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return `${Math.floor(diffHr / 24)}d ago`
+}
+
+function flagForSymbol(yahooSymbol: string): string {
+  const s = (yahooSymbol || '').toUpperCase()
+  if (s.endsWith('.NS')) return '🇮🇳'
+  if (s.endsWith('.BO')) return '🇮🇳'
+  if (s.endsWith('-USD')) return '₿'
+  if (s.endsWith('=X')) return '💱'
+  if (s.endsWith('=F')) return '🪙'
+  if (s.endsWith('.L')) return '🇬🇧'
+  if (s.endsWith('.DE')) return '🇩🇪'
+  if (s.endsWith('.AS')) return '🇳🇱'
+  if (s.endsWith('.T')) return '🇯🇵'
+  return '🇺🇸'
+}
+
 const MARKET_GROUPS = [
   { flag: '🇺🇸', label: 'US Stocks',  color: 'var(--accent-blue)', tickers: ['AAPL', 'NVDA', 'TSLA', 'META', 'MSFT', 'AMZN', 'GOOGL'] },
   { flag: '🇮🇳', label: 'India NSE',  color: 'var(--warning)',     tickers: ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ICICIBANK', 'WIPRO'] },
@@ -93,8 +128,9 @@ function AnalysisPanel({ symbol, data }: { symbol: string; data: any }) {
     <div className="slide-in" style={{ marginTop: '20px' }}>
       {/* Price card */}
       <div className="glass-card" style={{ padding: '20px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-secondary)' }}>{mi.name || symbol}</span>
+          <span style={{ fontSize: '12px' }}>{flagForSymbol(mi.yahooSymbol || symbol)}</span>
           <span style={{ fontSize: '10px', padding: '2px 7px', background: 'var(--bg-subtle)', color: 'var(--accent-blue)', border: '1px solid rgba(59,130,246,0.2)', borderRadius: '4px', fontFamily: 'JetBrains Mono, monospace', fontWeight: '700' }}>{mi.exchange || '—'}</span>
           <span style={{ fontSize: '10px', padding: '2px 7px', background: 'var(--bg-subtle)', color: 'var(--text-muted)', borderRadius: '4px', fontFamily: 'JetBrains Mono, monospace' }}>{mi.currency || 'USD'}</span>
           {mi.yahooSymbol && <MarketStatusBadge yahooSymbol={mi.yahooSymbol} />}
@@ -104,15 +140,15 @@ function AnalysisPanel({ symbol, data }: { symbol: string; data: any }) {
           <div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '8px' }}>
               <span style={{ fontSize: '28px', fontWeight: '700', fontFamily: 'JetBrains Mono, monospace', color: 'var(--text-primary)' }}>
-                {cs}{(data.price ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                {cs}{formatPrice(data.price ?? 0, mi.currency || 'USD')}
               </span>
               <span style={{ fontSize: '14px', fontWeight: '700', fontFamily: 'JetBrains Mono, monospace', color: isUp ? 'var(--bull)' : 'var(--bear)' }}>
                 {isUp ? '+' : ''}{(data.changePct ?? 0).toFixed(2)}%
               </span>
             </div>
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-              {[['H', mi.high != null ? `${cs}${mi.high.toFixed?.(2) ?? mi.high}` : '—'],
-                ['L', mi.low  != null ? `${cs}${mi.low.toFixed?.(2)  ?? mi.low}`  : '—'],
+              {[['H', mi.high != null ? `${cs}${formatPrice(mi.high, mi.currency || 'USD')}` : '—'],
+                ['L', mi.low  != null ? `${cs}${formatPrice(mi.low,  mi.currency || 'USD')}` : '—'],
                 ['Vol', mi.volume   || '—'],
                 ['Cap', mi.marketCap || '—']].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
@@ -146,9 +182,35 @@ function AnalysisPanel({ symbol, data }: { symbol: string; data: any }) {
               {data.newsImpact.headline}
             </p>
           )}
-          <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
+          <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: '1.6', marginBottom: data.realNews?.length ? '10px' : 0 }}>
             {data.newsImpact?.newsImpact || data.newsImpact?.whatItMeans || 'No recent news catalyst identified.'}
           </p>
+          {Array.isArray(data.realNews) && data.realNews.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', borderTop: '1px solid var(--border-muted)' }}>
+              {data.realNews.slice(0, 4).map((n: any, i: number) => (
+                <a
+                  key={i}
+                  href={n.url || undefined}
+                  target={n.url ? '_blank' : undefined}
+                  rel={n.url ? 'noreferrer' : undefined}
+                  style={{ display: 'block', textDecoration: 'none' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                    <span style={{
+                      width: '6px', height: '6px', borderRadius: '50%', marginTop: '5px', flexShrink: 0,
+                      background: n.sentiment === 'POSITIVE' ? 'var(--bull)' : n.sentiment === 'NEGATIVE' ? 'var(--bear)' : 'var(--text-muted)',
+                    }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', lineHeight: '1.4' }}>{n.headline}</div>
+                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        {n.source} · {timeAgo(n.publishedAt)}
+                      </div>
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="glass-card" style={{ padding: '16px' }}>
@@ -162,8 +224,8 @@ function AnalysisPanel({ symbol, data }: { symbol: string; data: any }) {
             {[
               ['Trend',      data.technicalRead?.trend ?? data.technicalRead?.technicalBias ?? '—'],
               ['RSI',        data.technicalRead?.rsi ?? '—'],
-              ['Support',    data.technicalRead?.support1 != null ? `${cs}${(+data.technicalRead.support1).toLocaleString()}` : '—'],
-              ['Resistance', data.technicalRead?.resistance1 != null ? `${cs}${(+data.technicalRead.resistance1).toLocaleString()}` : '—'],
+              ['Support',    data.technicalRead?.support1 != null ? `${cs}${formatPrice(+data.technicalRead.support1, mi.currency || 'USD')}` : '—'],
+              ['Resistance', data.technicalRead?.resistance1 != null ? `${cs}${formatPrice(+data.technicalRead.resistance1, mi.currency || 'USD')}` : '—'],
             ].map(([k, v]) => (
               <div key={k as string} style={{ background: 'var(--bg-subtle)', borderRadius: '6px', padding: '8px' }}>
                 <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: '700', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '2px' }}>{k}</div>
@@ -256,6 +318,8 @@ function ResearchPageInner() {
   const [data,    setData]    = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [error,   setError]   = useState<string | null>(null)
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null)
+  const [nowTick, setNowTick] = useState(Date.now())
 
   // Auto-trigger search when URL has ?symbol= (from TopBar quick search)
   useEffect(() => {
@@ -264,13 +328,27 @@ function ResearchPageInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleSearch = async (sym: string) => {
+  // Tick every second so "Last updated Xs ago" stays live.
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  // Auto-refresh the live quote+analysis every 60s while a symbol is loaded.
+  useEffect(() => {
+    if (!symbol) return
+    const id = setInterval(() => { handleSearch(symbol, true) }, 60_000)
+    return () => clearInterval(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol])
+
+  const handleSearch = async (sym: string, silent = false) => {
     const s = sym.toUpperCase().trim()
     if (!s) return
     setSymbol(s)
     setError(null)
-    setLoading(true)
-    setData(null)
+    if (!silent) setLoading(true)
+    if (!silent) setData(null)
 
     try {
       const res  = await fetch(`/api/research/${encodeURIComponent(s)}`)
@@ -293,20 +371,25 @@ function ResearchPageInner() {
             marketCap:      mi.marketCap    || 'N/A',
             high:           mi.high         ?? d.priceAtAnalysis,
             low:            mi.low          ?? d.priceAtAnalysis,
+            yahooSymbol:    mi.yahooSymbol   || s,
+            isMarketOpen:   mi.isMarketOpen,
+            dataSource:     mi.dataSource,
           },
           newsImpact:          d.newsImpact,
           technicalRead:       d.technicalRead,
           retailTrapAnalysis:  d.retailTrapAnalysis,
           synthesis:           d.synthesis,
           foundryIQ:           d.foundryIQ,
+          realNews:            d.realNews || [],
         })
-      } else {
+        setLastUpdated(Date.now())
+      } else if (!silent) {
         setError(json.error || `Could not load analysis for ${s}.`)
       }
     } catch {
-      setError('Network error — make sure the dev server is running.')
+      if (!silent) setError('Network error — make sure the dev server is running.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -391,9 +474,31 @@ function ResearchPageInner() {
       {/* Live badge + results */}
       {data && !loading && (
         <>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '6px', background: 'var(--bull-dim)', border: '1px solid rgba(34,197,94,0.2)', marginBottom: '4px' }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--bull)', display: 'block', animation: 'pulse-dot 2s infinite' }} />
-            <span style={{ fontSize: '11px', color: 'var(--bull)', fontWeight: '600' }}>Live Analysis · Azure GPT-4o</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '4px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '6px', background: 'var(--bull-dim)', border: '1px solid rgba(34,197,94,0.2)' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--bull)', display: 'block', animation: 'pulse-dot 2s infinite' }} />
+              <span style={{ fontSize: '11px', color: 'var(--bull)', fontWeight: '600' }}>Live Analysis · Azure GPT-4o</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {lastUpdated && (
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>
+                  Last updated: {Math.max(0, Math.floor((nowTick - lastUpdated) / 1000))}s ago
+                </span>
+              )}
+              <button
+                onClick={() => handleSearch(symbol)}
+                disabled={loading}
+                title="Refresh live quote"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '4px',
+                  padding: '3px 9px', borderRadius: '5px', cursor: 'pointer',
+                  border: '1px solid var(--border-muted)', background: 'var(--bg-subtle)',
+                  color: 'var(--text-secondary)', fontSize: '11px', fontWeight: '600',
+                }}
+              >
+                <RefreshCw size={11} /> Refresh
+              </button>
+            </div>
           </div>
           <AnalysisPanel symbol={symbol} data={data} />
         </>

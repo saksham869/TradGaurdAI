@@ -35,9 +35,30 @@ function getNYSEStatus(): { open: boolean; label: string } {
   return { open, label }
 }
 
+// Forex/commodities futures trade ~24/5 — closed only on the weekend (using
+// UTC day as a reasonable approximation of the Fri-5pm-ET → Sun-5pm-ET break).
+function getWeekdayStatus(name: string): { open: boolean; label: string } {
+  const day = new Date().getUTCDay() // 0 = Sunday, 6 = Saturday
+  const open = day >= 1 && day <= 5
+  return { open, label: open ? `${name} Open` : `${name} Closed (Weekend)` }
+}
+
 export default function MarketStatusBadge({ yahooSymbol, className }: Props) {
-  const isIndian = yahooSymbol.endsWith('.NS') || yahooSymbol.endsWith('.BO')
-  const { open, label } = isIndian ? getNSEStatus() : getNYSEStatus()
+  const s = yahooSymbol.toUpperCase()
+
+  let status: { open: boolean; label: string }
+  if (s.endsWith('.NS') || s.endsWith('.BO')) {
+    status = getNSEStatus()
+  } else if (s.endsWith('-USD')) {
+    status = { open: true, label: 'Crypto · 24/7' }
+  } else if (s.endsWith('=X')) {
+    status = getWeekdayStatus('Forex')
+  } else if (s.endsWith('=F')) {
+    status = getWeekdayStatus('Futures')
+  } else {
+    status = getNYSEStatus()
+  }
+  const { open, label } = status
 
   return (
     <span

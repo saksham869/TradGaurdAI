@@ -104,6 +104,8 @@ export interface TickerQuote {
   vwap: number          // real VWAP from intraday bars, or approx
   rsi: number           // real RSI(14) from daily series, or approx
   indicatorsReal: boolean // true = computed from bar series; false = approximation
+  marketState: string   // Yahoo's raw meta.marketState: PRE | REGULAR | POST | POSTPOST | CLOSED
+  isMarketOpen: boolean // true only when marketState === 'REGULAR'
 }
 
 function isMarketHours(): boolean {
@@ -220,7 +222,7 @@ export async function getYahooQuote(symbol: string): Promise<TickerQuote> {
         'User-Agent': 'Mozilla/5.0',
         'Accept': 'application/json',
       },
-      next: { revalidate: 60 }, // Cache 60 seconds
+      cache: 'no-store', // price/change/volume must never be cached — hit Yahoo live every call
     })
 
     if (!res.ok) throw new Error(`Yahoo Finance returned ${res.status} for ${yahooSymbol}`)
@@ -304,6 +306,8 @@ export async function getYahooQuote(symbol: string): Promise<TickerQuote> {
       vwapApprox:  vwap,
       rsiApprox:   rsi,
       indicatorsReal,
+      marketState: meta.marketState || 'CLOSED',
+      isMarketOpen: meta.marketState === 'REGULAR',
     }
   } catch (error) {
     console.error(`Yahoo Finance error for ${yahooSymbol}:`, error)

@@ -1,4 +1,6 @@
-import { getYahooQuote, formatVolume, formatMarketCap, type MarketType } from '../data/yahoo'
+import { formatVolume, formatMarketCap, getDailyBars, getIntradayBars } from '../data/yahoo'
+import { getLiveQuote, getRealTimeNews } from '../data/market'
+import { calculateEMA, calculateRSI, calculateVWAP } from '../data/indicators'
 import { callPerplexity } from '../ai/perplexity'
 import { routeAITask } from '../ai/router'
 import { PROMPTS } from '../ai/prompts'
@@ -7,61 +9,54 @@ import { getRegime, homeIndex } from './regime.service'
 
 export async function analyzeTickerParallel(symbol: string) {
   try {
-    // Step 1: Fetch live price from Yahoo Finance (works for US, NSE, BSE, Crypto)
-    let quote: Awaited<ReturnType<typeof getYahooQuote>> | undefined
-    let priceData = {
-      price: 150,
-      changePct: 1.2,
-      open: 148,
-      high: 153,
-      low: 147,
-      volume: 1_000_000,
-      avgVolume: 1_200_000,
-      ema20: 148,
-      vwap: 150.5,
-      rsi: 55,
-      currency: 'USD',
-      market: 'US' as MarketType,
-      name: symbol,
-      exchange: 'NASDAQ',
-      marketCapStr: 'N/A',
-      volumeStr: '1.0M',
-      indicatorsReal: false,
+    // Step 1: Live quote (real-time — Binance for crypto, Yahoo for everything
+    // else, never cached). No fabricated fallback: a bad ticker or a total
+    // data-source outage means an honest failure, not a made-up price.
+    const quote = await getLiveQuote(symbol)
+    if (!quote) {
+      throw new Error(`PRICE_UNAVAILABLE: could not get a live quote for ${symbol}`)
     }
 
-    try {
-      quote = await getYahooQuote(symbol)
-      priceData = {
-        price: quote.price,
-        changePct: quote.changePct,
-        open: quote.open,
-        high: quote.high,
-        low: quote.low,
-        volume: quote.volume,
-        avgVolume: quote.avgVolume,
-        ema20: quote.ema20,
-        vwap: quote.vwap,
-        rsi: quote.rsi,
-        currency: quote.currency,
-        market: quote.market,
-        name: quote.name,
-        exchange: quote.exchange,
-        marketCapStr: formatMarketCap(quote.marketCap, quote.currency),
-        volumeStr: formatVolume(quote.volume),
-        indicatorsReal: quote.indicatorsReal,
-      }
-    } catch (priceErr) {
-      console.warn(`Yahoo Finance price fetch failed for ${symbol}, using fallback:`, priceErr)
+    // Bars for real technical indicators — cached briefly (not the live price).
+    const [dailyBars, intradayBars] = await Promise.all([
+      getDailyBars(symbol, 120).catch(() => []),
+      getIntradayBars(symbol).catch(() => []),
+    ])
+    const dailyCloses = dailyBars.map(b => b.close)
+    const indicatorsReal = dailyCloses.length >= 21 && intradayBars.length > 0
+    const ema20 = dailyCloses.length >= 21 ? calculateEMA(dailyCloses, 20) : quote.price * 0.98
+    const rsi   = dailyCloses.length >= 15 ? calculateRSI(dailyCloses, 14) : 50
+    const vwap  = intradayBars.length > 0 ? calculateVWAP(intradayBars) : (quote.high + quote.low + quote.price) / 3
+
+    const priceData = {
+      price:       quote.price,
+      changePct:   quote.changePct,
+      open:        quote.open,
+      high:        quote.high,
+      low:         quote.low,
+      volume:      quote.volume,
+      avgVolume:   quote.volume, // Binance/Yahoo meta don't both expose a clean avg-volume; real volume stands in
+      ema20,
+      vwap,
+      rsi,
+      currency:    quote.currency,
+      market:      quote.assetClass,
+      name:        quote.name,
+      exchange:    quote.exchange,
+      marketCapStr: formatMarketCap(quote.marketCap, quote.currency),
+      volumeStr:   formatVolume(quote.volume),
+      indicatorsReal,
     }
 
-    const currencySymbol = priceData.currency === 'INR' ? '₹' : '$'
+    const currencySymbol = priceData.currency === 'INR' ? '₹' : priceData.currency === 'EUR' ? '€' : priceData.currency === 'GBP' ? '£' : priceData.currency === 'JPY' ? '¥' : '$'
     const volumeStatus = priceData.volume > priceData.avgVolume * 1.5
       ? 'HIGH (1.5x+ avg)' : priceData.volume < priceData.avgVolume * 0.7
       ? 'LOW (below avg)' : 'NORMAL'
 
-    // Step 2: Parallel — news research + all 3 AI perspectives simultaneously
-    const [newsResearch] = await Promise.all([
+    // Step 2: Parallel — news research (for AI context) + real headline list (for UI display)
+    const [newsResearch, realNews] = await Promise.all([
       callPerplexity(PROMPTS.TICKER_NEWS_RESEARCH(symbol)).catch(() => `No recent news found for ${symbol}.`),
+      getRealTimeNews(symbol),
     ])
 
     const [newsRes, techRes, trapRes] = await Promise.all([
@@ -98,7 +93,11 @@ export async function analyzeTickerParallel(symbol: string) {
     ])
 
     const parseSafe = (text: string) => {
-      try { return JSON.parse(text) } catch { return {} }
+      try {
+        const noFences = text.replace(/```json\n?|```\n?/g, '').trim()
+        const s = noFences.indexOf('{'), e = noFences.lastIndexOf('}')
+        return JSON.parse(s !== -1 && e > s ? noFences.slice(s, e + 1) : noFences)
+      } catch { return {} }
     }
 
     const newsObj = parseSafe(newsRes)
@@ -153,21 +152,23 @@ export async function analyzeTickerParallel(symbol: string) {
         citations:  foundry.citations,
         resultCount: foundry.results.length,
       },
+      realNews: realNews,
       marketInfo: {
         name:            priceData.name,
         exchange:        priceData.exchange,
         currency:        priceData.currency,
         currencySymbol,
         market:          priceData.market,
-        yahooSymbol:     quote?.yahooSymbol ?? symbol,
-        change:          quote?.change ?? 0,
+        yahooSymbol:     quote.symbol,
+        change:          quote.change,
         changePct:       priceData.changePct,
         high:            priceData.high,
         low:             priceData.low,
         volume:          priceData.volumeStr,
         marketCap:       priceData.marketCapStr,
-        fiftyTwoWeekHigh: quote?.fiftyTwoWeekHigh,
-        fiftyTwoWeekLow:  quote?.fiftyTwoWeekLow,
+        isMarketOpen:    quote.isMarketOpen,
+        dataSource:      quote.dataSource,
+        lastUpdated:     quote.lastUpdated,
       },
     }
 
