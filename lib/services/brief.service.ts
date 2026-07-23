@@ -16,7 +16,11 @@ export async function generateMorningBrief() {
 
       const resText = await routeAITask('morning_brief', prompt)
       let summary = {}
-      try { summary = JSON.parse(resText) } catch { }
+      try {
+        const noFences = resText.replace(/```json\n?|```\n?/g, '').trim()
+        const s = noFences.indexOf('{'), e = noFences.lastIndexOf('}')
+        summary = JSON.parse(s !== -1 && e > s ? noFences.slice(s, e + 1) : noFences)
+      } catch { }
 
       return db.marketBrief.upsert({
         where: { briefDate: dateStr },

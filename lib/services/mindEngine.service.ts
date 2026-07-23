@@ -76,11 +76,16 @@ greenlightSetups and avoidSetups: include only setups with n≥5 from the stats 
 export async function generateDirective(userId: string): Promise<void> {
   const today = new Date().toISOString().slice(0, 10)
 
-  // Check if today's directive already exists
+  // Check if today's directive already exists with real AI content
   const existing = await db.mindDirective.findUnique({
     where: { userId_directiveDate: { userId, directiveDate: today } },
   })
-  if (existing) return  // already generated today
+  if (existing) {
+    const d = existing.directive as Record<string, unknown>
+    // Regenerate if stored with the fallback sentinel — means last attempt's AI parse failed
+    const isFallback = (d?.headline as string)?.includes('AI analysis unavailable')
+    if (!isFallback) return
+  }
 
   // Fetch inputs in parallel
   const [traderModel, psychProfile, openTrades, recentTrades, user] = await Promise.all([
@@ -158,12 +163,17 @@ export async function generateDirective(userId: string): Promise<void> {
     todayTradeCount: todayTrades,
   }
 
-  // Generate via AI (Claude when keyed, else Azure)
+  // Generate via AI (Claude when keyed, else Azure/GitHub Models)
   let directive: Record<string, unknown> = {}
   try {
-    const raw     = await routeAITask('synthesis', MIND_DIRECTIVE_PROMPT(inputs))
-    const stripped = raw.replace(/```json\n?|```\n?/g, '').trim()
-    directive = JSON.parse(stripped)
+    const raw = await routeAITask('synthesis', MIND_DIRECTIVE_PROMPT(inputs))
+    // Strip code fences, then find the outermost JSON object even if the model
+    // added a prose preamble — GitHub Models often does this.
+    const noFences = raw.replace(/```json\n?|```\n?/g, '').trim()
+    const start = noFences.indexOf('{')
+    const end   = noFences.lastIndexOf('}')
+    const jsonStr = start !== -1 && end > start ? noFences.slice(start, end + 1) : noFences
+    directive = JSON.parse(jsonStr)
   } catch {
     directive = {
       headline:          'Market data collected. AI analysis unavailable right now.',

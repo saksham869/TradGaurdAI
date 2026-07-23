@@ -1,5 +1,5 @@
 import db from '../db'
-import { routeAITask } from '../ai/router'
+import { routeAITask, getActiveModelName } from '../ai/router'
 import { PROMPTS } from '../ai/prompts'
 
 // Returns midnight (UTC) of the date string "YYYY-MM-DD" in the user's timezone.
@@ -24,12 +24,13 @@ export async function processJournalEntry(userId: string, entryId: string, rawTe
        recentTags
      })
 
+     const activeModel = getActiveModelName('journal_reflection')
      const aiResponseText = await routeAITask('journal_reflection', prompt)
      let aiResponse: Record<string, unknown> = {}
      try {
-       // Strip fences before parsing
-       const stripped = aiResponseText.replace(/```json\n?|```\n?/g, '').trim()
-       aiResponse = JSON.parse(stripped)
+       const noFences = aiResponseText.replace(/```json\n?|```\n?/g, '').trim()
+       const s = noFences.indexOf('{'), e = noFences.lastIndexOf('}')
+       aiResponse = JSON.parse(s !== -1 && e > s ? noFences.slice(s, e + 1) : noFences)
      } catch {
        aiResponse = {
          whatYourThinkingShows: 'Unable to analyze response text.',
@@ -40,6 +41,8 @@ export async function processJournalEntry(userId: string, entryId: string, rawTe
          riskLevel: 'LOW'
        }
      }
+     // Store the actual model that ran so the UI can display it truthfully
+     aiResponse._model = activeModel
 
      const emotionTag = typeof aiResponse.emotionTag === 'string' ? aiResponse.emotionTag : 'NEUTRAL'
 

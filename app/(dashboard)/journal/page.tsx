@@ -118,7 +118,7 @@ function EntryCard({ entry }: { entry: JournalEntry }) {
                 <Brain size={11} /> {showAI ? 'Hide' : 'AI Coach'}
               </button>
               <AITransparencyBadge
-                model="Azure OpenAI GPT-4o"
+                model={(entry.aiResponse as any)?._model ?? 'github-gpt-4o'}
                 task="Behavioral journal reflection — emotion tagging and pattern detection"
                 inputSummary={`Journal text (${entry.rawText.length} chars)${entry.symbol ? ` · Ticker: ${entry.symbol}` : ''} · Recent emotion patterns used`}
                 safetyPassed={!entry.riskFlag}

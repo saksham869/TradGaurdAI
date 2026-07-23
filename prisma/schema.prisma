@@ -85,7 +85,12 @@ model User {
   razorpayCustomerId String?
   razorpaySubId      String?
   planUpdatedAt      DateTime?
-  onboarded    Boolean         @default(false)
+  onboarded         Boolean         @default(false)
+  bio               String?         @db.Text
+  avatarUrl         String?         @db.Text
+  tradingExperience String?
+  preferredMarkets  Json            @default("[]")
+  publicProfile     Boolean         @default(false)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   watchlist         WatchlistItem[]

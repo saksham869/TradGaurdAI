@@ -30,8 +30,9 @@ export async function ingestNews() {
       const aiResponseText = await routeAITask('news_analysis', aiPrompt)
       let aiAnalysis = {}
       try {
-         // Rule 6: Handle failing parse gracefully
-         aiAnalysis = JSON.parse(aiResponseText)
+        const noFences = aiResponseText.replace(/```json\n?|```\n?/g, '').trim()
+        const s = noFences.indexOf('{'), e = noFences.lastIndexOf('}')
+        aiAnalysis = JSON.parse(s !== -1 && e > s ? noFences.slice(s, e + 1) : noFences)
       } catch (e) {
          console.error('Failed to parse AI Analysis for news feed:', aiResponseText)
          aiAnalysis = {

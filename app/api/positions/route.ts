@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import db from '@/lib/db'
 import { getUserId } from '@/lib/auth'
+import { getRegime } from '@/lib/services/regime.service'
 
 export async function GET() {
   const userId = await getUserId()
@@ -62,6 +63,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Stamp current regime at entry — non-blocking, best-effort
+    let regimeAtEntry: string | null = null
+    try {
+      const regime = await getRegime('^NSEI')
+      regimeAtEntry = regime.current_regime
+    } catch { /* proceed without regime stamp */ }
+
     const trade = await db.trade.create({
       data: {
         userId,
@@ -75,6 +83,7 @@ export async function POST(request: NextRequest) {
         notes:            notes            ?? null,
         setupTag:         setupTag         ?? null,
         statedConviction: statedConviction ?? null,
+        regimeAtEntry,
       },
     })
 
