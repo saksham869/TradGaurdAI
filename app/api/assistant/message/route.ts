@@ -7,7 +7,7 @@ import db from '@/lib/db'
 import {
   streamAssistant,
   getAssistantResponse,
-  getFallbackProviderResponse,
+  getSecondaryChainResponse,
   type ChatMessage,
 } from '@/lib/ai/stream'
 import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
@@ -18,6 +18,7 @@ import { checkUserRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 const STREAM_START_TIMEOUT_MS = 8000
 
 console.log(`[assistant] ANTHROPIC key present: ${!!process.env.ANTHROPIC_API_KEY}`)
+console.log(`[assistant] GOOGLE_AI key present: ${!!process.env.GOOGLE_AI_API_KEY}`)
 
 export async function POST(req: NextRequest) {
   const userId = await getUserId()
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('[assistant] stream failed before first chunk, trying fallback provider:', err)
     try {
-      const text = await getFallbackProviderResponse(messages)
+      const text = await getSecondaryChainResponse(messages, userId)
       if (text) {
         db.assistantMessage.create({
           data: { userId, role: 'assistant', content: text },

@@ -3,6 +3,7 @@ import { callGrok } from './grok'
 import { callPerplexity } from './perplexity'
 import { callAzureOpenAI } from './azure-openai'
 import { callClaude } from './claude'
+import { callGemini } from './gemini'
 import crypto from 'crypto'
 
 const AI_BUDGET_KEY = () => `ai:budget:${new Date().toISOString().slice(0, 10)}`
@@ -58,6 +59,7 @@ export type ActiveModelName =
   | 'azure-gpt-4o'
   | 'github-gpt-4o'
   | 'claude-sonnet'
+  | 'gemini-flash'
   | 'grok'
   | 'perplexity'
 
@@ -77,10 +79,13 @@ export function getOpenAIProviderName(): ActiveModelName {
 // label must come from here — never hardcode a model name.
 export function getActiveModelName(task: TaskType): ActiveModelName {
   const claudeConfigured = !!process.env.ANTHROPIC_API_KEY
+  const geminiConfigured = !!process.env.GOOGLE_AI_API_KEY
   switch (task) {
     case 'journal_reflection':
     case 'synthesis':
-      return claudeConfigured ? 'claude-sonnet' : getOpenAIProviderName()
+      if (claudeConfigured) return 'claude-sonnet'
+      if (geminiConfigured) return 'gemini-flash'
+      return getOpenAIProviderName()
     case 'hype_detection':
       return process.env.XAI_API_KEY ? 'grok' : getOpenAIProviderName()
     case 'news_research':
@@ -122,16 +127,24 @@ export async function routeAITask(
   switch (task) {
     case 'journal_reflection':
     case 'synthesis':
-      // Claude for reflective and synthesis tasks when key is present
+      // Claude primary, Gemini 2.5 Flash secondary, GitHub/Azure last resort
       if (process.env.ANTHROPIC_API_KEY) {
         try {
           responseText = await callClaude(prompt, options)
-        } catch {
-          responseText = await callAzureOpenAI(prompt, options)
+          break
+        } catch (err) {
+          console.error(`[router] Claude failed for ${task}, falling back to Gemini:`, err)
         }
-      } else {
-        responseText = await callAzureOpenAI(prompt, options)
       }
+      if (process.env.GOOGLE_AI_API_KEY) {
+        try {
+          responseText = await callGemini(prompt, options)
+          break
+        } catch (err) {
+          console.error(`[router] Gemini failed for ${task}, falling back to GitHub/Azure:`, err)
+        }
+      }
+      responseText = await callAzureOpenAI(prompt, options)
       break
 
     case 'hype_detection':

@@ -5,6 +5,12 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
+import {
+  GoogleGenerativeAI,
+  type FunctionDeclaration,
+  type Content as GeminiContent,
+  type Part as GeminiPart,
+} from '@google/generative-ai'
 import db from '../db'
 import { getRegime } from './regime.service'
 import { analyzeTickerParallel } from './research.service'
@@ -105,6 +111,16 @@ const ASSISTANT_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} },
   },
 ]
+
+// Anthropic's input_schema for every tool above is already a flat JSON-Schema
+// object (type/properties/required with lowercase type strings) — structurally
+// identical to Gemini's FunctionDeclarationSchema, so it converts with a cast
+// rather than a parallel hand-written schema.
+const GEMINI_TOOLS: FunctionDeclaration[] = ASSISTANT_TOOLS.map(t => ({
+  name: t.name,
+  description: t.description,
+  parameters: t.input_schema as unknown as FunctionDeclaration['parameters'],
+}))
 
 // ─── Tool execution ──────────────────────────────────────────────────────────
 
@@ -517,6 +533,76 @@ export async function getAssistantResponseAgentic(
     .filter((b): b is Anthropic.TextBlock => b.type === 'text')
     .map(b => b.text)
     .join('')
+}
+
+// ─── Gemini agentic fallback ──────────────────────────────────────────────────
+// Secondary tool-calling path (Claude → Gemini → GitHub/Azure text-only).
+// Runs the same tool loop and shares executeToolCall/ASSISTANT_TOOLS with the
+// Claude path above, so a Gemini-answered request still gets real portfolio/
+// market data instead of degrading to a plain, tool-less completion.
+
+export async function getAssistantResponseGemini(
+  messages: ChatMessage[],
+  userId: string
+): Promise<string> {
+  if (!process.env.GOOGLE_AI_API_KEY) {
+    throw new Error('GOOGLE_AI_API_KEY is missing')
+  }
+
+  const genAI = new GoogleGenerativeAI(process.env.GOOGLE_AI_API_KEY)
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-flash-latest',
+    systemInstruction: ASSISTANT_SYSTEM,
+    tools: [{ functionDeclarations: GEMINI_TOOLS }],
+  })
+
+  let contents: GeminiContent[] = messages.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }))
+
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    const result = await model.generateContent({ contents })
+    const response = result.response
+    const calls = response.functionCalls()
+
+    if (!calls || calls.length === 0) {
+      return response.text()
+    }
+
+    const modelContent = response.candidates?.[0]?.content
+    if (modelContent) contents = [...contents, modelContent]
+
+    const functionResponseParts: GeminiPart[] = await Promise.all(
+      calls.map(async call => {
+        let toolResult: unknown
+        try {
+          toolResult = await executeToolCall(
+            call.name,
+            (call.args as Record<string, unknown>) ?? {},
+            userId
+          )
+        } catch (err) {
+          toolResult = {
+            error: err instanceof Error ? err.message : 'Tool execution failed',
+          }
+        }
+        return {
+          functionResponse: { name: call.name, response: { result: toolResult } },
+        }
+      })
+    )
+
+    contents = [...contents, { role: 'function', parts: functionResponseParts }]
+  }
+
+  // Exhausted tool rounds — force a final text answer without tools
+  const finalModel = genAI.getGenerativeModel({
+    model: 'gemini-flash-latest',
+    systemInstruction: ASSISTANT_SYSTEM,
+  })
+  const finalResult = await finalModel.generateContent({ contents })
+  return finalResult.response.text()
 }
 
 export function streamAssistantAgentic(
