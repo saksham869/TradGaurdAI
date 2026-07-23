@@ -593,7 +593,9 @@ export async function getAssistantResponseGemini(
       })
     )
 
-    contents = [...contents, { role: 'function', parts: functionResponseParts }]
+    // Gemini's live API rejects role 'function' despite the SDK type listing
+    // it as valid — function responses go back with role 'user'.
+    contents = [...contents, { role: 'user', parts: functionResponseParts }]
   }
 
   // Exhausted tool rounds — force a final text answer without tools
