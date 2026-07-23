@@ -1,4 +1,5 @@
 import { auth, currentUser } from '@clerk/nextjs/server'
+import db from './db'
 
 // ── Production boot assertion ────────────────────────────────────────────────
 // In production the app must never run without real auth. Throw loudly at
@@ -35,12 +36,54 @@ export async function getCurrentUser() {
   return currentUser()
 }
 
+// ── Clerk → DB sync ──────────────────────────────────────────────────────────
+// Convention in this codebase: User.id === Clerk userId (see prisma/seed.ts).
+// No webhook is wired yet, so a real Clerk user's first authenticated request
+// must lazily create their User row, or every downstream query (profile,
+// trades, journal) 404s against a row that never existed.
+//
+// Debounced in-memory (per-instance, resets on cold start — same pattern as
+// the rate limiter in middleware.ts) so we don't hit the DB on every request
+// for an already-synced user.
+const recentlySynced = new Map<string, number>()
+const SYNC_DEBOUNCE_MS = 5 * 60 * 1000
+
+async function ensureUserSynced(userId: string): Promise<void> {
+  const last = recentlySynced.get(userId)
+  if (last && Date.now() - last < SYNC_DEBOUNCE_MS) return
+  recentlySynced.set(userId, Date.now())
+
+  try {
+    const clerkUser = await currentUser()
+    const email = clerkUser?.emailAddresses?.[0]?.emailAddress
+    await db.user.upsert({
+      where: { clerkId: userId },
+      create: {
+        id:        userId,
+        clerkId:   userId,
+        email:     email ?? `${userId}@no-email.clerk`,
+        name:      clerkUser?.fullName ?? clerkUser?.firstName ?? null,
+        avatarUrl: clerkUser?.imageUrl ?? null,
+        plan:      'FREE',
+        onboarded: false,
+      },
+      // Only sync email here — name/avatar are user-editable in Settings
+      // once the row exists, so a login shouldn't clobber a custom edit.
+      update: email ? { email } : {},
+    })
+  } catch (err) {
+    recentlySynced.delete(userId) // allow retry on the next request
+    console.error('[auth] ensureUserSynced failed', err)
+  }
+}
+
 export async function getUserId(): Promise<string | null> {
   if (!process.env.CLERK_SECRET_KEY) {
     if (isPrototypeModeAllowed()) return 'user_v1_prototype'
     return null
   }
   const { userId } = auth()
+  if (userId) await ensureUserSynced(userId)
   return userId
 }
 
@@ -51,5 +94,6 @@ export async function requireAuth(): Promise<string> {
   }
   const { userId } = auth()
   if (!userId) throw new Error('Unauthorized')
+  await ensureUserSynced(userId)
   return userId
 }
