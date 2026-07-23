@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Brain, ChevronRight, CheckCircle, TrendingUp, TrendingDown, AlertTriangle, Lock } from 'lucide-react'
+import UpgradeButton from '@/components/billing/UpgradeButton'
 
 interface SetupEntry { setup: string; winRate: number; sampleSize: number }
 
@@ -103,6 +104,7 @@ export default function DirectiveCard({ isPro }: Props) {
   if (!data) return null
 
   const d = data.directive
+  const isDegraded = (d.headline as string)?.includes('AI analysis unavailable')
   const evCfg   = EV_CONFIG[d.todayEV]   ?? EV_CONFIG.UNKNOWN
   const sizeCfg = SIZE_CONFIG[d.sizeGuidance] ?? SIZE_CONFIG.NORMAL
 
@@ -150,30 +152,27 @@ export default function DirectiveCard({ isPro }: Props) {
               Daily AI directive fused with your TraderModel
             </span>
           </div>
-          <a
-            href="/billing"
-            style={{
-              display:'inline-flex', alignItems:'center', gap:'6px',
-              padding:'8px 18px', borderRadius:'8px',
-              background:'var(--accent-blue)', color:'#fff',
-              fontSize:'12px', fontWeight:'700', textDecoration:'none',
-            }}
-          >
-            Upgrade to PRO — ₹499/mo
-          </a>
+          <div style={{ display: 'inline-block' }}>
+            <UpgradeButton isPro={false} compact label="Upgrade to PRO — ₹499/mo" />
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="glass-card" style={{ padding:'20px', marginBottom:'16px', borderLeft:'3px solid var(--accent-blue)' }}>
+    <div className="glass-card" style={{ padding:'20px', marginBottom:'16px', borderLeft:`3px solid ${isDegraded ? 'var(--border-muted)' : 'var(--accent-blue)'}` }}>
       {/* Header */}
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'14px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:'8px' }}>
-          <Brain size={15} color="var(--accent-blue)" />
+          <Brain size={15} color={isDegraded ? 'var(--text-muted)' : 'var(--accent-blue)'} />
           <span style={{ fontSize:'13px', fontWeight:'700', color:'var(--text-primary)' }}>Mind Directive</span>
           <span style={{ fontSize:'10px', color:'var(--text-muted)', fontFamily:'JetBrains Mono,monospace' }}>{data.directiveDate}</span>
+          {isDegraded && (
+            <span style={{ fontSize:'10px', padding:'1px 6px', borderRadius:'4px', background:'var(--bg-subtle)', color:'var(--text-muted)', border:'1px solid var(--border-muted)' }}>
+              AI degraded · regime data only
+            </span>
+          )}
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:'8px' }}>
           <span style={{ fontSize:'11px', fontWeight:'700', padding:'2px 8px', borderRadius:'4px', background:evCfg.bg, color:evCfg.color }}>
@@ -186,8 +185,8 @@ export default function DirectiveCard({ isPro }: Props) {
       </div>
 
       {/* Headline */}
-      <p style={{ fontSize:'14px', fontWeight:'700', color:'var(--text-primary)', marginBottom:'14px', lineHeight:'1.4' }}>
-        {d.headline}
+      <p style={{ fontSize:'14px', fontWeight:'700', color: isDegraded ? 'var(--text-secondary)' : 'var(--text-primary)', marginBottom:'14px', lineHeight:'1.4' }}>
+        {isDegraded ? `${d.marketRead}` : d.headline}
       </p>
 
       {/* Reads */}

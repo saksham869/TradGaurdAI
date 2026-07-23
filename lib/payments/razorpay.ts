@@ -44,6 +44,17 @@ export async function createSubscription(
 }
 
 /**
+ * Cancels a Razorpay subscription. By default cancels at cycle end (the
+ * user keeps access until the period they already paid for runs out) —
+ * matches the "Access continues until <date>" copy shown in the cancel
+ * confirmation modal.
+ */
+export async function cancelSubscription(subscriptionId: string): Promise<void> {
+  const rz = getRazorpayClient()
+  await rz.subscriptions.cancel(subscriptionId, true) // true = cancel at cycle end, not immediately
+}
+
+/**
  * Verifies a Razorpay webhook signature.
  * Returns true when the payload was signed by the configured secret.
  */
