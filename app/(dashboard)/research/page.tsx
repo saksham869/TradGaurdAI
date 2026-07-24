@@ -6,6 +6,7 @@ import { Search, TrendingUp, TrendingDown, BarChart2, Activity, AlertTriangle, R
 import AITransparencyBadge from '@/components/ui/AITransparencyBadge'
 import MarketStatusBadge from '@/components/shared/MarketStatusBadge'
 import ShareButton from '@/components/shared/ShareButton'
+import SmartSearch from '@/components/research/SmartSearch'
 
 const LOCALE_BY_CURRENCY: Record<string, string> = {
   INR: 'en-IN', USD: 'en-US', EUR: 'de-DE', GBP: 'en-GB', JPY: 'ja-JP',
@@ -44,10 +45,10 @@ function flagForSymbol(yahooSymbol: string): string {
 
 const MARKET_GROUPS = [
   { flag: '🇺🇸', label: 'US Stocks',  color: 'var(--accent-blue)', tickers: ['AAPL', 'NVDA', 'TSLA', 'META', 'MSFT', 'AMZN', 'GOOGL'] },
-  { flag: '🇮🇳', label: 'India NSE',  color: 'var(--warning)',     tickers: ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ICICIBANK', 'WIPRO'] },
-  { flag: '₿',   label: 'Crypto',     color: '#f7931a',            tickers: ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE'] },
-  { flag: '💱',  label: 'Forex',      color: 'var(--cyan)',        tickers: ['EURUSD', 'GBPUSD', 'USDJPY', 'USDINR', 'AUDUSD'] },
-  { flag: '🪙',  label: 'Commodities',color: '#fbbf24',            tickers: ['XAUUSD', 'XAGUSD', 'CL', 'NG'] },
+  { flag: '🇮🇳', label: 'India NSE',  color: 'var(--warning)',     tickers: ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'HDFCBANK.NS', 'ICICIBANK.NS', 'WIPRO.NS'] },
+  { flag: '₿',   label: 'Crypto',     color: '#f7931a',            tickers: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'BNB-USD', 'XRP-USD', 'DOGE-USD'] },
+  { flag: '💱',  label: 'Forex',      color: 'var(--cyan)',        tickers: ['EURUSD=X', 'GBPUSD=X', 'USDINR=X', 'USDJPY=X'] },
+  { flag: '🪙',  label: 'Commodities',color: '#fbbf24',            tickers: ['XAUUSD', 'GC=F', 'SI=F', 'CL=F'] },
   { flag: '🌏',  label: 'Global',     color: 'var(--purple)',      tickers: ['VOD.L', 'SAP.DE', 'ASML.AS', '7203.T'] },
 ]
 
@@ -313,7 +314,6 @@ function AnalysisPanel({ symbol, data }: { symbol: string; data: any }) {
 
 function ResearchPageInner() {
   const searchParams                    = useSearchParams()
-  const [ticker,  setTicker]  = useState('')
   const [symbol,  setSymbol]  = useState('')
   const [data,    setData]    = useState<any>(null)
   const [loading, setLoading] = useState(false)
@@ -324,7 +324,7 @@ function ResearchPageInner() {
   // Auto-trigger search when URL has ?symbol= (from TopBar quick search)
   useEffect(() => {
     const sym = searchParams.get('symbol')
-    if (sym) { setTicker(sym.toUpperCase()); handleSearch(sym) }
+    if (sym) handleSearch(sym)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -401,21 +401,11 @@ function ResearchPageInner() {
       </div>
 
       {/* Search */}
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
-        <div style={{ position: 'relative', flex: 1, maxWidth: '420px' }}>
-          <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
-          <input
-            className="input-field"
-            style={{ paddingLeft: '36px', fontFamily: 'JetBrains Mono, monospace', textTransform: 'uppercase' }}
-            placeholder="TICKER — e.g. AAPL, RELIANCE, BTC"
-            value={ticker}
-            onChange={e => setTicker(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleSearch(ticker) }}
-          />
-        </div>
-        <button className="btn-primary" onClick={() => handleSearch(ticker)} disabled={loading}>
-          {loading ? <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} /> : 'Analyze'}
-        </button>
+      <div style={{ maxWidth: '420px', marginBottom: '14px' }}>
+        <SmartSearch
+          onSelect={(sym: string) => handleSearch(sym)}
+          placeholder="Search any stock, crypto, forex — e.g. AAPL, RELIANCE, BTC"
+        />
       </div>
 
       {/* Quick tickers */}
@@ -427,7 +417,7 @@ function ResearchPageInner() {
               <span style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted)', letterSpacing: '0.06em' }}>{group.label}</span>
             </div>
             {group.tickers.map(t => (
-              <button key={t} onClick={() => { setTicker(t); handleSearch(t) }} disabled={loading}
+              <button key={t} onClick={() => handleSearch(t)} disabled={loading}
                 style={{
                   padding: '3px 10px', borderRadius: '5px', cursor: loading ? 'not-allowed' : 'pointer',
                   border: `1px solid ${group.color}30`, background: `${group.color}08`, color: group.color,

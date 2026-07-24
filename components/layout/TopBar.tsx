@@ -1,11 +1,11 @@
 "use client"
 
 import { useState, useEffect, useRef } from 'react'
-import { Bell, Clock, RefreshCw, Search, Bot, ChevronDown, Flame } from 'lucide-react'
+import { Bell, Clock, RefreshCw, Bot, ChevronDown, Flame } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { searchPopularSymbols } from '@/lib/data/symbols'
 import { useProfile } from '@/lib/hooks/useProfile'
 import ProfileDropdown from './ProfileDropdown'
+import SmartSearch, { type SmartSearchHandle } from '@/components/research/SmartSearch'
 
 interface TickerPrice {
   price:     number
@@ -62,16 +62,10 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
   const router                          = useRouter()
   const [prices,      setPrices]        = useState<Record<string, TickerPrice>>({})
   const [time,        setTime]          = useState(new Date())
-  const [searchVal,   setSearchVal]     = useState('')
-  const [searchOpen,  setSearchOpen]    = useState(false)
-  const [searchFocus, setSearchFocus]   = useState(0)
   const [profileOpen, setProfileOpen]   = useState(false)
   const { profile }                     = useProfile()
-  const searchRef                       = useRef<HTMLDivElement>(null)
   const profileRef                      = useRef<HTMLDivElement>(null)
-  const searchInputRef                  = useRef<HTMLInputElement>(null)
-
-  const searchSuggestions = searchVal.length >= 1 ? searchPopularSymbols(searchVal, 6) : searchPopularSymbols('', 6)
+  const smartSearchRef                  = useRef<SmartSearchHandle>(null)
 
   async function fetchPrices() {
     await Promise.allSettled(
@@ -106,7 +100,6 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
   // Close dropdowns on outside click
   useEffect(() => {
     function handle(e: MouseEvent) {
-      if (searchRef.current  && !searchRef.current.contains(e.target  as Node)) setSearchOpen(false)
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false)
     }
     document.addEventListener('mousedown', handle)
@@ -118,8 +111,7 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key === 'k') {
         e.preventDefault()
-        searchInputRef.current?.focus()
-        setSearchOpen(true)
+        smartSearchRef.current?.focus()
       }
       if (mod && e.shiftKey && e.key === 'A') {
         e.preventDefault()
@@ -129,13 +121,6 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [onOpenAssistant])
-
-  function navigateSearch(symbol: string) {
-    if (!symbol.trim()) return
-    router.push(`/research?symbol=${encodeURIComponent(symbol.toUpperCase().trim())}`)
-    setSearchVal('')
-    setSearchOpen(false)
-  }
 
   const timeStr = time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
   const dateStr = time.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
@@ -179,61 +164,12 @@ export default function TopBar({ onOpenAssistant }: TopBarProps) {
       </div>
 
       {/* Quick search — center */}
-      <div ref={searchRef} style={{ position: 'relative', flex: 1, maxWidth: '300px' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={13} color="var(--text-muted)" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-          <input
-            ref={searchInputRef}
-            style={{
-              width: '100%', padding: '6px 10px 6px 30px',
-              background: 'var(--bg-subtle)', border: '1px solid var(--border-muted)',
-              borderRadius: '8px', color: 'var(--text-primary)',
-              fontSize: '12px', fontFamily: 'JetBrains Mono, monospace',
-              outline: 'none', textTransform: 'uppercase',
-              transition: 'border-color 0.15s',
-            }}
-            placeholder="⌘K  Quick search…"
-            value={searchVal}
-            onChange={e => { setSearchVal(e.target.value); setSearchFocus(0) }}
-            onFocus={() => setSearchOpen(true)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); navigateSearch(searchVal || (searchSuggestions[searchFocus]?.symbol ?? '')) }
-              if (e.key === 'ArrowDown') { e.preventDefault(); setSearchFocus(f => Math.min(f + 1, searchSuggestions.length - 1)) }
-              if (e.key === 'ArrowUp')   { e.preventDefault(); setSearchFocus(f => Math.max(f - 1, 0)) }
-              if (e.key === 'Escape')    setSearchOpen(false)
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </div>
-        {searchOpen && searchSuggestions.length > 0 && (
-          <div style={{
-            position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 300,
-            marginTop: '4px', borderRadius: '10px', overflow: 'hidden',
-            background: 'var(--bg-surface)', border: '1px solid var(--border-default)',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-          }}>
-            {searchSuggestions.map((s, i) => (
-              <div
-                key={s.symbol}
-                onMouseDown={() => navigateSearch(s.symbol)}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '8px 12px', cursor: 'pointer',
-                  background: i === searchFocus ? 'var(--bg-subtle)' : 'transparent',
-                  borderBottom: i < searchSuggestions.length - 1 ? '1px solid var(--border-muted)' : 'none',
-                }}
-                onMouseEnter={() => setSearchFocus(i)}
-              >
-                <div>
-                  <span style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: '700', fontSize: '12px', color: 'var(--text-primary)' }}>{s.symbol}</span>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '8px' }}>{s.name}</span>
-                </div>
-                <span style={{ fontSize: '9px', padding: '1px 5px', borderRadius: '3px', background: 'var(--bg-subtle)', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>{s.market}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      <div style={{ position: 'relative', flex: 1, maxWidth: '300px' }}>
+        <SmartSearch
+          ref={smartSearchRef}
+          compact
+          onSelect={sym => router.push(`/research?symbol=${encodeURIComponent(sym)}`)}
+        />
       </div>
 
       {/* Right: clock + bell + profile */}
