@@ -19,6 +19,43 @@ export interface FullProfile {
   lastLoginAt:       Date | null
   lastLoginDevice:   string | null
   loginCount:        number
+
+  // Contact (Tab 1)
+  phone:    string | null
+  location: string | null
+  website:  string | null
+
+  // Trading identity (Tab 2)
+  tradingStyle:      string | null
+  riskTolerance:     string | null
+  investmentGoals:   string | null
+  annualIncomeRange: string | null
+  tradingCapital:    string | null
+  tradingHours:      string[]
+  cooloffEnabled:    boolean
+  cooloffLossR:      number | null
+  showWinRate:       boolean
+  showStreak:        boolean
+
+  // Notifications (Tab 4)
+  notifyHighImpact:    boolean
+  notifyHypeAlerts:    boolean
+  notifyJournalRemind: boolean
+  notifyTiltWarning:   boolean
+  notifyMorningBrief:  boolean
+  notifyWeeklyReport:  boolean
+
+  // Preferences (Tab 5)
+  theme:               string
+  defaultMarket:       string
+  defaultPositionSize: string | null
+  defaultStopType:     string | null
+  autoLogJournal:      boolean
+
+  // Data & privacy (Tab 8)
+  publicProfile:  boolean
+  lastExportedAt: Date | null
+
   // PsychProfile
   streakDays:        number
   longestStreak:     number
@@ -49,6 +86,15 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
         preferredMarkets: true, timezone: true, currency: true,
         createdAt: true, razorpaySubId: true, planUpdatedAt: true,
         lastLoginAt: true, lastLoginDevice: true, loginCount: true,
+        phone: true, location: true, website: true,
+        tradingStyle: true, riskTolerance: true, investmentGoals: true,
+        annualIncomeRange: true, tradingCapital: true, tradingHours: true,
+        cooloffEnabled: true, cooloffLossR: true, showWinRate: true, showStreak: true,
+        notifyHighImpact: true, notifyHypeAlerts: true, notifyJournalRemind: true,
+        notifyTiltWarning: true, notifyMorningBrief: true, notifyWeeklyReport: true,
+        theme: true, defaultMarket: true, defaultPositionSize: true,
+        defaultStopType: true, autoLogJournal: true,
+        publicProfile: true, lastExportedAt: true,
       },
     }),
     db.psychProfile.findUnique({ where: { userId } }),
@@ -72,6 +118,8 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
   const totalClosedTrades = traderModel?.totalClosedTrades ?? 0
   const totalJournals     = traderModel?.totalJournals ?? 0
 
+  const asStringArray = (v: unknown): string[] => Array.isArray(v) ? v as string[] : []
+
   return {
     id:                user.id,
     name:              user.name,
@@ -80,7 +128,7 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
     bio:               user.bio,
     avatarUrl:         user.avatarUrl,
     tradingExperience: user.tradingExperience,
-    preferredMarkets:  Array.isArray(user.preferredMarkets) ? user.preferredMarkets as string[] : [],
+    preferredMarkets:  asStringArray(user.preferredMarkets),
     timezone:          user.timezone,
     currency:          user.currency,
     createdAt:         user.createdAt,
@@ -90,6 +138,38 @@ export async function getFullProfile(userId: string): Promise<FullProfile | null
     lastLoginAt:       user.lastLoginAt,
     lastLoginDevice:   user.lastLoginDevice,
     loginCount:        user.loginCount,
+
+    phone:    user.phone,
+    location: user.location,
+    website:  user.website,
+
+    tradingStyle:      user.tradingStyle,
+    riskTolerance:     user.riskTolerance,
+    investmentGoals:   user.investmentGoals,
+    annualIncomeRange: user.annualIncomeRange,
+    tradingCapital:    user.tradingCapital,
+    tradingHours:      asStringArray(user.tradingHours),
+    cooloffEnabled:    user.cooloffEnabled,
+    cooloffLossR:      user.cooloffLossR,
+    showWinRate:       user.showWinRate,
+    showStreak:        user.showStreak,
+
+    notifyHighImpact:    user.notifyHighImpact,
+    notifyHypeAlerts:    user.notifyHypeAlerts,
+    notifyJournalRemind: user.notifyJournalRemind,
+    notifyTiltWarning:   user.notifyTiltWarning,
+    notifyMorningBrief:  user.notifyMorningBrief,
+    notifyWeeklyReport:  user.notifyWeeklyReport,
+
+    theme:               user.theme,
+    defaultMarket:       user.defaultMarket,
+    defaultPositionSize: user.defaultPositionSize,
+    defaultStopType:     user.defaultStopType,
+    autoLogJournal:      user.autoLogJournal,
+
+    publicProfile:  user.publicProfile,
+    lastExportedAt: user.lastExportedAt,
+
     streakDays:        psychProfile?.streakDays    ?? 0,
     longestStreak:     psychProfile?.longestStreak ?? 0,
     totalJournalEntries: psychProfile?.totalEntries ?? 0,

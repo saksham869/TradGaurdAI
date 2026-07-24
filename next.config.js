@@ -37,6 +37,12 @@ const nextConfig = {
   // Never ship source maps of server/client code to production browsers
   productionBrowserSourceMaps: false,
 
+  // archiver's package.json "exports" field breaks webpack bundling in the
+  // API route build — keep it external and required natively at runtime.
+  experimental: {
+    serverComponentsExternalPackages: ['archiver'],
+  },
+
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },

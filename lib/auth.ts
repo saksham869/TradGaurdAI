@@ -1,6 +1,7 @@
 import { auth, currentUser } from '@clerk/nextjs/server'
 import { headers } from 'next/headers'
 import db from './db'
+import { logActivity } from './services/activity.service'
 
 // Minimal, honest UA parse — browser + OS only, no version fingerprinting.
 function parseDevice(ua: string | null): string | null {
@@ -109,6 +110,9 @@ async function ensureUserSynced(userId: string): Promise<void> {
         loginCount:      { increment: 1 },
       },
     })
+    // Debounced with the same 5-min window as the upsert above — good enough
+    // dedup for "don't log a SIGN_IN on every single request."
+    logActivity(userId, 'SIGN_IN', { device }).catch(() => {})
   } catch (err) {
     recentlySynced.delete(userId) // allow retry on the next request
     console.error('[auth] ensureUserSynced failed', err)

@@ -10,6 +10,16 @@ export interface FullProfile {
   createdAt: string; accountAgeDays: number
   razorpaySubId: string | null; planUpdatedAt: string | null
   lastLoginAt: string | null; lastLoginDevice: string | null; loginCount: number
+  phone: string | null; location: string | null; website: string | null
+  tradingStyle: string | null; riskTolerance: string | null; investmentGoals: string | null
+  annualIncomeRange: string | null; tradingCapital: string | null; tradingHours: string[]
+  cooloffEnabled: boolean; cooloffLossR: number | null
+  showWinRate: boolean; showStreak: boolean
+  notifyHighImpact: boolean; notifyHypeAlerts: boolean; notifyJournalRemind: boolean
+  notifyTiltWarning: boolean; notifyMorningBrief: boolean; notifyWeeklyReport: boolean
+  theme: string; defaultMarket: string
+  defaultPositionSize: string | null; defaultStopType: string | null; autoLogJournal: boolean
+  publicProfile: boolean; lastExportedAt: string | null
   streakDays: number; longestStreak: number; totalJournalEntries: number
   dominantTag: string | null
   calibrated: boolean; winRate: number | null; expectancyR: number | null

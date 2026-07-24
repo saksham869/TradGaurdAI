@@ -27,6 +27,7 @@
     "@prisma/client": "5.16.1",
     "@tanstack/react-query": "5.51.1",
     "@upstash/redis": "^1.37.0",
+    "archiver": "^8.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "11.3.8",
@@ -49,6 +50,7 @@
     "zustand": "4.5.4"
   },
   "devDependencies": {
+    "@types/archiver": "^8.0.0",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
